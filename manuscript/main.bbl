@@ -1,0 +1,146 @@
+\begin{thebibliography}{27}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Alenezi(2026)]{alenezi2026how}
+Mamdouh Alenezi.
+\newblock How ai changes devops performance: A mechanism-based simulation, 2026.
+\newblock URL \url{https://arxiv.org/abs/2609.32414}.
+
+\bibitem[Barbosa et~al.(2025{\natexlab{a}})Barbosa, Borba, Bonifácio, Lira, and Santos]{barbosa2025the}
+Matheus Barbosa, Paulo Borba, Rodrigo Bonifácio, Victor Lira, and Galileu Santos.
+\newblock The effect of pointer analysis on semantic conflict detection, 2025{\natexlab{a}}.
+\newblock URL \url{https://arxiv.org/abs/2507.20081}.
+
+\bibitem[Barbosa et~al.(2025{\natexlab{b}})Barbosa, Borba, and Silva]{barbosa2025deteccao}
+Nathalia Barbosa, Paulo Borba, and Léuson~Da Silva.
+\newblock Detecção de conflitos semânticos com testes gerados por llm, 2025{\natexlab{b}}.
+\newblock URL \url{https://arxiv.org/abs/2507.06762}.
+
+\bibitem[Cahill et~al.(2009)Cahill, R{\"o}hm, and Fekete]{cahill2009serializable}
+Michael~J. Cahill, Uwe R{\"o}hm, and Alan~D. Fekete.
+\newblock Serializable isolation for snapshot databases.
+\newblock \emph{ACM Transactions on Database Systems (TODS)}, 34\penalty0 (4):\penalty0 20:1--20:42, 2009.
+\newblock \doi{10.1145/1620585.1620587}.
+
+\bibitem[Cho and Lee(2026)]{cho2026agentroom}
+Seonglae Cho and Donghyun Lee.
+\newblock Agentroom: Concurrent multi-agent coding in a crdt-backed shared workspace, 2026.
+\newblock URL \url{https://arxiv.org/abs/2608.23740}.
+
+\bibitem[Du et~al.(2026)Du, Zhang, Zhang, Yang, Yu, Zhu, Dai, Jiang, Gao, Pei, Zhu, and You]{du2026relic}
+Hongyi Du, Tianyi Zhang, Weijia Zhang, Yi~Yang, Haofei Yu, Kunlun Zhu, Tianxiang Dai, Shang Jiang, Zhelun Gao, Jiaxin Pei, Shang Zhu, and Jiaxuan You.
+\newblock Relic: From multi-agent collaboration to persistent organizational capability, 2026.
+\newblock URL \url{https://arxiv.org/abs/2609.32965}.
+
+\bibitem[Geng and Neubig(2026)]{geng2026effective}
+Jiayi Geng and Graham Neubig.
+\newblock Effective strategies for asynchronous software engineering agents, 2026.
+\newblock URL \url{https://arxiv.org/abs/2603.21489}.
+
+\bibitem[Huangfu and Hall(2018)]{huangfu2018parallelizing}
+Qi~Huangfu and J.~A.~Julian Hall.
+\newblock Parallelizing the dual revised simplex method.
+\newblock \emph{Mathematical Programming Computation}, 10:\penalty0 119--142, 2018.
+\newblock \doi{10.1007/s12532-017-0130-5}.
+
+\bibitem[Hui et~al.(2024)Hui, Yang, Cui, Yang, Liu, Zhang, Liu, Zhang, Yu, Lu, Dang, Fan, Zhang, Yang, Men, Huang, Zheng, Miao, Quan, Feng, Ren, Ren, Zhou, and Lin]{hui2024qwen25coder}
+Binyuan Hui, Jian Yang, Zeyu Cui, Jiaxi Yang, Dayiheng Liu, Lei Zhang, Tianyu Liu, Jiajun Zhang, Bowen Yu, Keming Lu, Kai Dang, Yang Fan, Yichang Zhang, An~Yang, Rui Men, Fei Huang, Bo~Zheng, Yibo Miao, Shanghaoran Quan, Yunlong Feng, Xingzhang Ren, Xuancheng Ren, Jingren Zhou, and Junyang Lin.
+\newblock Qwen2.5-coder technical report, 2024.
+\newblock URL \url{https://arxiv.org/abs/2409.12186}.
+
+\bibitem[Juloori et~al.(2025)Juloori, Lin, Williams, Shin, and Mahajan]{juloori2025ci}
+Dhruva Juloori, Zhongpeng Lin, Matthew Williams, Eddy Shin, and Sonal Mahajan.
+\newblock Ci at scale: Lean, green, and fast, 2025.
+\newblock URL \url{https://arxiv.org/abs/2501.03440}.
+
+\bibitem[Jungwirth et~al.(2025)Jungwirth, Gruber, and Fraser]{jungwirth2025improving}
+Maximilian Jungwirth, Martin Gruber, and Gordon Fraser.
+\newblock Improving merge pipeline throughput in continuous integration via pull request prioritization, 2025.
+\newblock URL \url{https://arxiv.org/abs/2508.08342}.
+
+\bibitem[Khatua et~al.(2026)Khatua, Zhu, Tran, Prabhudesai, Sadrieh, Lieberwirth, Yu, Fu, Ryan, Pei, and Yang]{khatua2026cooperbench}
+Arpandeep Khatua, Hao Zhu, Peter Tran, Arya Prabhudesai, Frederic Sadrieh, Johann~K. Lieberwirth, Xinkai Yu, Yicheng Fu, Michael~J. Ryan, Jiaxin Pei, and Diyi Yang.
+\newblock Cooperbench: Why coding agents cannot be your teammates yet, 2026.
+\newblock URL \url{https://arxiv.org/abs/2601.13295}.
+
+\bibitem[Kwon et~al.(2023)Kwon, Li, Zhuang, Sheng, Zheng, Yu, Gonzalez, Zhang, and Stoica]{kwon2023efficient}
+Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu, Joseph~E. Gonzalez, Hao Zhang, and Ion Stoica.
+\newblock Efficient memory management for large language model serving with pagedattention, 2023.
+\newblock URL \url{https://arxiv.org/abs/2309.06180}.
+
+\bibitem[Li et~al.(2026)Li, Demidovich, and Richtárik]{li2026parallel}
+Hanmin Li, Yury Demidovich, and Peter Richtárik.
+\newblock Parallel ai agent collaboration as graph-structured distributed block optimization, 2026.
+\newblock URL \url{https://arxiv.org/abs/2610.30074}.
+
+\bibitem[Lin et~al.(2023)Lin, Tang, Tang, Yang, Chen, Wang, Xiao, Dang, Gan, and Han]{lin2023awq}
+Ji~Lin, Jiaming Tang, Haotian Tang, Shang Yang, Wei-Ming Chen, Wei-Chen Wang, Guangxuan Xiao, Xingyu Dang, Chuang Gan, and Song Han.
+\newblock Awq: Activation-aware weight quantization for llm compression and acceleration, 2023.
+\newblock URL \url{https://arxiv.org/abs/2306.00978}.
+
+\bibitem[Lira et~al.(2025)Lira, Borba, Bonifácio, and e~Matheus~barbosa]{lira2025reffilter}
+Victor Lira, Paulo Borba, Rodrigo Bonifácio, and Galileu~Santos e~Matheus~barbosa.
+\newblock Reffilter: Improving semantic conflict detection via refactoring-aware static analysis, 2025.
+\newblock URL \url{https://arxiv.org/abs/2510.01960}.
+
+\bibitem[Marques-Silva and Sakallah(1999)]{marquessilva1999grasp}
+Jo{\~a}o~P. Marques-Silva and Karem~A. Sakallah.
+\newblock Grasp: A search algorithm for propositional satisfiability.
+\newblock \emph{IEEE Transactions on Computers}, 48\penalty0 (5):\penalty0 506--521, 1999.
+\newblock \doi{10.1109/12.769433}.
+
+\bibitem[Mediratta et~al.(2026)Mediratta, Xiao, Stone, Biswas, and Stengel-Eskin]{mediratta2026decentralized}
+Rishabh Mediratta, Lingyun Xiao, Peter Stone, Joydeep Biswas, and Elias Stengel-Eskin.
+\newblock Decentralized multi-agent coordination and communication in shared codebases, 2026.
+\newblock URL \url{https://arxiv.org/abs/2611.00314}.
+
+\bibitem[Muku(2026)]{muku2026verifying}
+Sumanyu Muku.
+\newblock Verifying coordination in parallel coding agents: Np-bench and a scheduling planner, 2026.
+\newblock URL \url{https://arxiv.org/abs/2610.07261}.
+
+\bibitem[Newman et~al.(2026)Newman, Bird, Butler, and Murphy-Hill]{newman2026level}
+Kaia Newman, Christian Bird, Jenna Butler, and Emerson Murphy-Hill.
+\newblock Level up! ai-driven challenges and adaptations to code review practices, 2026.
+\newblock URL \url{https://arxiv.org/abs/2611.18939}.
+
+\bibitem[Ogenrwot and Businge(2026)]{ogenrwot2026agenticflict}
+Daniel Ogenrwot and John Businge.
+\newblock Agenticflict: A large-scale dataset of merge conflicts in ai coding agent pull requests on github, 2026.
+\newblock URL \url{https://arxiv.org/abs/2604.03551}.
+
+\bibitem[Paliskara et~al.(2026)Paliskara, Namchittai, and Lampinen]{paliskara2026worse}
+Sahan Paliskara, Nattaput Namchittai, and Andrew Lampinen.
+\newblock Worse together: How performance breaks down in multi-user multi-agent teams, 2026.
+\newblock URL \url{https://arxiv.org/abs/2610.00583}.
+
+\bibitem[Subramanian et~al.(2026)Subramanian, Xu, and Karthik]{subramanian2026asymmetric}
+Arjun Subramanian, George Xu, and Nithilan Karthik.
+\newblock Asymmetric repository lineage modeling and verifier-guided coordination in concurrent ai coding agents, 2026.
+\newblock URL \url{https://arxiv.org/abs/2610.04779}.
+
+\bibitem[Treude and Baltes(2026)]{treude2026what}
+Christoph Treude and Sebastian Baltes.
+\newblock What will replace pull requests? rethinking software collaboration for ai agents, 2026.
+\newblock URL \url{https://arxiv.org/abs/2610.34933}.
+
+\bibitem[Xia et~al.(2026)Xia, Wu, and Park]{xia2026passes}
+Haocheng Xia, Eugene Wu, and Yongjoo Park.
+\newblock Passes alone, fails together: Benchmarking semantic coordination in parallel llm-agent development, 2026.
+\newblock URL \url{https://arxiv.org/abs/2609.25396}.
+
+\bibitem[Xiong et~al.(2026)Xiong, Zhao, Zhang, Lyu, Li, Tu, Yang, Zhang, Wang, Zhang, Yu, Du, Sun, Liu, Lin, Yang, Chen, Zhang, Pan, Chen, Han, Sun, and Yang]{xiong2026bulkprbench}
+Zetong Xiong, Qiao Zhao, Jun Zhang, Xueying Lyu, Zhi Li, Yixiang Tu, Xiaowen Yang, Yunjie Zhang, Yufeng Wang, Zhe Zhang, Kaize Yu, Hanwen Du, Zhongkai Sun, Zhuoxin Liu, Zekun Lin, Jianwen Yang, Ruining Chen, Ying Zhang, Tingxuan Pan, Ke~Chen, Shubin Han, Chuanhao Sun, and Yehua Yang.
+\newblock Bulkpr-bench: Benchmarking queue-level governance of interacting pull requests, 2026.
+\newblock URL \url{https://arxiv.org/abs/2608.02685}.
+
+\bibitem[Xu et~al.(2026)Xu, Subramanian, and Karthik]{xu2026ai}
+George Xu, Arjun Subramanian, and Nithilan Karthik.
+\newblock Ai agent pull requests on github: Frequency, structure, and merge conflict rates, 2026.
+\newblock URL \url{https://arxiv.org/abs/2607.04697}.
+
+\end{thebibliography}

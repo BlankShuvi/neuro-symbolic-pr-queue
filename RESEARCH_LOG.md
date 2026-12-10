@@ -2,6 +2,17 @@
 
 > 按时间倒序记录关键决策、实验批次、Colab 运行记录、踩坑与修复，方便跨会话秒级回溯。
 
+## 2026-12-10 — P2 全量 532 局 GPU 实测 + P3/P4 12 页论文成稿与冷审完成（Gate 3 就绪！）
+- **Colab Ultra L4 双轮完整实测（0 报错，均由 Cell 5 自动 `runtime.unassign()` 释放 GPU）**：
+  - `v1`（266 行落盘 [qwen2.5_coder_14b_instruct_awq_v1_results.jsonl](./data/qwen2.5_coder_14b_instruct_awq_v1_results.jsonl)）：BulkPR 18 仓达 59.46% RDS / 17.65% HR；实时诊断定位了 4 项工程缺陷（单向差分探针导致 50% 非对称对漏测、v1 探针未因果反哺 MILP、`check_singletons` 误杀 `DEPENDS_ON`/`ALL_OR_NONE` PR、MergeStorm 缺上下文行致 `git apply` 失败 + `file_overlap` 缺公平 CDCL）。
+  - `v2.1`（commit `2a585fa`，266 行落盘 [qwen2.5_coder_14b_instruct_awq_v2_results.jsonl](./data/qwen2.5_coder_14b_instruct_awq_v2_results.jsonl)）：引入 L1 包导出桶/同包词干桥接（92.8% 剪枝下隐蔽直接召回 54.2%→71.7%）、结构化三类隐蔽冲突审计提示词、双向差分探针 + 1-shot 报错自修复、依赖感知 witness-gated singleton 审计与 `difflib` 合法 MergeStorm diff。
+  - **突破性成果**：单卡 L4 4-bit 14B 模型在官方 BulkPR-Bench 18 仓达到 **62.55% Macro RDS / 38.97% Hidden RDS**（72.3K tokens/仓），超越 5/6 商业 150-turn 前沿模型（含 `GPT-5.4` 62.0%），Go 仓达 **75.4%**；双向探针确认数翻 **6×**（3/31 → **18/79** BulkPR，0/52 → **37/118** MergeStorm，其中 $B=1\times$ 达 **16/16 = 100%**）；Track 2 MergeStorm 达 **70.00% RDS / 75.42% HR**，严格 $O(K)$ 线性 Token，并揭示 $\ge 5\times$ AI Diff-Bloat Cliff。
+- **P3/P4 成稿与质量核验**：
+  - 重写 [analyze_and_plot.py](./src/analyze_and_plot.py) 直出 5 张 300-DPI 矢量 PDF 图与 4 张 `booktabs` 表（逐图视觉复检消除所有图例/标签遮挡）；
+  - 通过 `arxiv` + `semantic-scholar` MCP 核验并生成 27 篇真实文献 [references.bib](./manuscript/references.bib)；
+  - 编写并编译 12 页双栏论文 [main.pdf](./manuscript/main.pdf)（[main.tex](./manuscript/main.tex)），`latexmk` 0 报错、0 未定义引用、0 em-dash、0 AI 味禁用词，逐页视觉核验排版清晰。
+- **状态推进**：`P2_FULL_EXPERIMENTS` → `P4_POLISH_REVIEW`（停在 **Gate 3** 等待用户审阅 PDF 拍板）。
+
 ## 2026-12-10 — Gate 2 批准 & 推送至个人 GitHub 仓库（进入 P2 Colab Ultra 全量实验）
 - 用户批准 Gate 2（先跑 `Qwen/Qwen2.5-Coder-14B-Instruct`，可选追加 `32B`）并确认推送至个人 GitHub（`https://github.com/BlankShuvi/neuro-symbolic-pr-queue`）。
 - 补齐 [fetch_snapshots.py](./src/fetch_snapshots.py)（零 Docker 一键拉齐 8 个 Python 锁定基底快照）、L2 `ThreadPoolExecutor` 并发请求支持（`--workers 8` 吃满 vLLM 连续批处理）、独立 [README.md](./README.md) 以及一键式 [colab_runner.ipynb](./notebooks/colab_runner.ipynb)。

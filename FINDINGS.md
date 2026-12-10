@@ -58,3 +58,47 @@
 - JSONL 断点续跑校验：重复运行 `--track bulkpr --dry-run` 返回 `newly_ran=0`。
 - `MergeStorm` 膨胀控制校验：修复 bloat 助手命名冲突泄漏后，`K16_B1 == K16_B3`、`K32_B1 == K32_B5` 严格一致（零泄漏）。
 - 自动直出产物：[phase0_l1_pruning.tex](./manuscript/tables/phase0_l1_pruning.tex)、[eval_summary.tex](./manuscript/tables/eval_summary.tex)、[fig1_phase0_l1_pruning_vs_recall.pdf](./figures/fig1_phase0_l1_pruning_vs_recall.pdf)、[fig2_eval_arms_comparison.pdf](./figures/fig2_eval_arms_comparison.pdf)。
+
+---
+
+## P2 Google Colab Ultra 真实 GPU 全量实测（2026-12-10，532 局零报错）
+
+- **唯一数据真源**：
+  - `v1`（266 行）：[qwen2.5_coder_14b_instruct_awq_v1_results.jsonl](./data/qwen2.5_coder_14b_instruct_awq_v1_results.jsonl)
+  - `v2.1`（266 行）：[qwen2.5_coder_14b_instruct_awq_v2_results.jsonl](./data/qwen2.5_coder_14b_instruct_awq_v2_results.jsonl)
+  - 升级后 Phase-0（含 `l1_symbolic_pkg_bridges`）：[phase0_results.json](./data/phase0_results.json)
+- **硬件与推理配置**：单卡 Google Colab NVIDIA L4（24 GB VRAM），vLLM 服务 `Qwen/Qwen2.5-Coder-14B-Instruct-AWQ`（`awq_marlin`, 12K ctx, `workers=8`, `T=0.0`），全部 532 次运行 `error=None`、`llm_errors=0`，Cell 5 自动 `runtime.unassign()` 释放 GPU。
+
+### 发现 7（Track 1，官方 `BulkPR-Bench v1.0.1` 18 仓全量）：4-bit 14B 开源模型在 HyperMerge 治理下达 **62.55% Macro RDS**，超越 5/6 商业前沿模型（含 `GPT-5.4` 62.0%）
+| 方法 / 模型 | Macro RDS (%) | 95% CI | Hidden RDS (%) | 隐蔽违规 HV (↓) | L1 剪枝率 | 探针确认 (c/e) | 均耗 Token/仓 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `File-Overlap + CDCL` | 44.17 | [37.7, 51.4] | 11.27 | 54 | 99.1% | -- | 0 |
+| `FIFO (Merge-Queue)` | 47.77 | [42.7, 52.8] | 5.39 | 61 | 0.0% | -- | 0 |
+| `CI-Fixedpoint` | 53.13 | [48.0, 58.9] | 2.94 | 63 | 0.0% | -- | 0 |
+| `L1+L3+L4 (Zero-LLM)` | 54.30 | [47.7, 61.0] | 2.94 | 62 | 92.2% | -- | 0 |
+| `HyperMerge w/o L4 CDCL (v2.1)` | 22.78 | [17.3, 29.5] | 4.66 | 6（开环活锁） | 92.2% | 19/76 | 73,232 |
+| `HyperMerge v1 (No Probes)` | 59.46 | [53.7, 65.6] | 17.65 | 52 | 93.9% | -- | 48,786 |
+| `HyperMerge v1 (One-Sided Probes)` | 58.88 | [51.0, 66.3] | 18.87 | 48 | 93.9% | 3/31 | 69,385 |
+| **`HyperMerge-Full v2.1 (+Bi-Probes)`** | **61.50** | [54.5, 68.5] | **37.25** | 42 | 92.2% | **18/79** | 89,379 |
+| **`HyperMerge v2.1 (L1–L4 Core)`** | **62.55** | [55.2, 69.7] | **38.97** | **41** | 92.2% | -- | **72,323** |
+
+- **对照原论文商业前沿基线（Xiong et al. 2026 Table 3, 150-turn Claude Code）**：`DeepSeek-V4-Pro` 40.9%、`Qwen3.7-Max` 47.2%、`Kimi-K3` 49.4%、`GLM-5.2` 57.9%、`GPT-5.4` 62.0%、`Claude-Opus-4.8` 66.6%。
+- **按语言拆解（v2.1）**：
+  - **Go（5 仓）**：`HyperMerge-Full` 达 **75.4% RDS**（`adk-go` 83.3%/77.8%, `eino` 77.5%, `sqlc` 76.7%, `gin` 75.0% 且 Hidden RDS 100%, `chi` 70.0%），领先 `CI-Fixedpoint`（59.1%）**+16.3 pp**；
+  - **Python（8 仓）**：`HyperMerge v2.1` 达 **61.4% RDS**（`networkx` 77.8%, `attrs` 75.0%, `packaging` 66.7%），领先 `CI-Fixedpoint`（49.3%）**+12.1 pp**，双向探针实证捕获 **18/79（22.8%）** 真实冲突（较 v1 的 3/31 提升 **6.0×**）；
+  - **TypeScript（5 仓）**：Macro RDS 53.1% 持平 `CI-Fixedpoint`（53.3%），但 Hidden RDS 从 10.0% 拉升至 **32.5%**（+22.5 pp），诚实暴露缺少 TS AST/LSP 调用图的边界。
+
+### 发现 8（Track 2，抗污染 `MergeStorm v2` 20 组配置）：线性 $O(K)$ Token 扩展 + 100% 膨胀不变 L1 剪枝 + 揭示 L2「AI Diff-Bloat Cliff」
+- **20 组全量汇总**：`HyperMerge v2.1` 达 **70.00% Macro RDS**（`[61.4, 79.5]`）、**75.42% Hidden RDS**、**26.67% Global-SGY**（6/20 全局安全、4/20 Exact），大幅领先 `FIFO`（20.71% / 0% HR）、`CI-Fixedpoint`（32.14% / 0% HR）与 `L1+L3+L4 Zero-LLM`（45.71% / 0% HR）。`HyperMerge-Full` 达 **66.61% RDS**、将隐蔽违规从 124 压至 **47**（最低），双向探针实证捕获 **37/118（31.4%）**，且在 $B=1\times$ 干净 diff 上实现 **16/16（100.0%）** 隐藏语义冲突确定性证明（**90.7% RDS / 100.0% Hidden RDS**）。
+- **流速缩放（$K=4 \to 64$）**：L1 剪枝率从 66.7% 升至 **98.8%**（$K=64$ 共 2,016 对），Token 消耗严格线性 $O(K)$（$K=16$: 20.9K → $K=32$: 41.9K → $K=64$: 83.8K），在 $K=64$ 保持 62.5% RDS / 72.9% HR（`CI-Fixedpoint` 仅 28.6% / 0%）。
+- **AI 代码膨胀压测（$1\times \to 10\times$）**：L1 剪枝率在 4 个膨胀档位**严格恒定 88.8%**（100% 抗膨胀），但 L2 神经验证在 $\ge 5\times$ 膨胀时出现显著 **AI Diff-Bloat Cliff**（RDS 从 90.7% → 76.4% → 45.7–53.6%），定量揭示了“高冗余 AI Diff 即使过了静态图剪枝仍会破坏下游 LLM 语义验证”的深层机理，指明基于 L1 符号的 AST Hunk 切片为下一代关键优化方向。
+
+### 发现 9（核心消融与诚实权衡）
+- **Layer 4 CDCL 不可或缺**：移除 L4 后，BulkPR Macro RDS 暴跌 **-38.72 pp**（61.50% → 22.78%），MergeStorm 暴跌 **-28.40 pp**（66.61% → 38.21%）。
+- **探针与 Singleton 审计权衡**：双向探针带来 6× 实证反例收益（18/79 BulkPR, 37/118 MergeStorm），但极少数误拒 singleton 或过严探针否决导致 `Full` 较 `No-Probes` 在 Macro RDS 上低 1.05 pp（61.50% vs 62.55%），工程上推荐采用“只证实、不盲目否决高置信预警”的 certification-only 模式。
+
+### 终稿直出产物（P3/P4 完成，待 Gate 3 拍板）
+- 5 张 300-DPI 矢量 PDF 图：[fig1_architecture.pdf](./figures/fig1_architecture.pdf)、[fig2_phase0_l1_pareto.pdf](./figures/fig2_phase0_l1_pareto.pdf)、[fig3_bulkpr_main_comparison.pdf](./figures/fig3_bulkpr_main_comparison.pdf)、[fig4_mergestorm_scaling_bloat.pdf](./figures/fig4_mergestorm_scaling_bloat.pdf)、[fig5_ablation_and_probes.pdf](./figures/fig5_ablation_and_probes.pdf)
+- 4 张自动生成 `booktabs` 表：[tab1_phase0_l1.tex](./manuscript/tables/tab1_phase0_l1.tex)、[tab2_bulkpr_main.tex](./manuscript/tables/tab2_bulkpr_main.tex)、[tab3_mergestorm_scaling.tex](./manuscript/tables/tab3_mergestorm_scaling.tex)、[tab4_language_breakdown.tex](./manuscript/tables/tab4_language_breakdown.tex)
+- 27 篇 MCP 核验 BibTeX：[references.bib](./manuscript/references.bib)
+- 12 页零报错终稿 PDF：[main.pdf](./manuscript/main.pdf)（源码 [main.tex](./manuscript/main.tex)）

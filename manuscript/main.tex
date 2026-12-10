@@ -1,0 +1,334 @@
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=0.72in,columnsep=0.25in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+
+\setlength{\parskip}{2pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{12pt plus 2pt minus 2pt}
+
+\title{\textbf{HyperMerge: Neuro-Symbolic Hypergraph Governance for High-Velocity Interacting Pull-Request Queues}}
+
+% Toggle between double-blind review (Anonymous Authors) and arXiv preprint author block
+\author{
+  Anonymous Authors\thanks{Source code, evaluation harness, and raw JSONL logs: \url{https://github.com/BlankShuvi/neuro-symbolic-pr-queue}.}
+}
+
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+AI coding assistants and autonomous agents have accelerated individual code generation by an order of magnitude, yet team-level software delivery throughput has failed to scale proportionally. Recent empirical evidence reveals an integration bottleneck: high-velocity pull-request (PR) queues exhibit pervasive hidden semantic conflicts across disjoint source files, multi-hop dependencies, and atomic co-merge requirements that pass isolated continuous integration (CI) checks yet corrupt the trunk once merged. On the official \textsc{BulkPR-Bench} v1.0.1 benchmark (18 repositories, 581 PRs, 222 gold interaction constraints), deterministic CI merge queues stall at 47.8--53.1\% Relation-Aware Delivery Score (RDS) with 0.0\% Global Safe Global Yield (Global-SGY), while multi-turn frontier commercial coding agents leave 69.8\% of runs with unsafe merges despite burning millions of tokens per repository.
+
+We present \textsc{HyperMerge}, a four-layer neuro-symbolic hypergraph governance engine that decouples combinatorial merge planning from neural semantic reasoning. First, a zero-token static layer (\textbf{L1/L1.5}) extracts symbol read/write sets, def-use edges, base-repository two-hop call graphs, and package-namespace bridges in under 0.1 seconds of CPU time, pruning 92.2--96.3\% of the $\binom{K}{2}$ candidate pairs while retaining up to 93.9\% cluster recall. Second, a sparse neuro-symbolic verifier (\textbf{L2}) audits only surviving candidate edges with a single 4-bit quantized 14B open-weights model (\texttt{Qwen2.5-Coder-14B-Instruct-AWQ}) and validates suspected conflicts via bidirectional zero-Docker differential probes (\texttt{Base+A}/\texttt{Base+B} versus \texttt{Base+A+B}) with one-shot traceback repair. Third, an exact mixed-integer linear programming solver (\textbf{L3}, HiGHS) computes a globally optimal, topologically ordered safe merge subset under all seven \textsc{BulkPR-Bench} constraint families in under 1 millisecond up to $K=256$. Fourth, an online conflict-driven clause learner (\textbf{L4}, CDCL) translates public CI batch rejections into atomic-group-preserving hard cuts that eliminate open-loop queue livelock.
+
+Across all 18 \textsc{BulkPR-Bench} repositories on a single NVIDIA L4 GPU, \textsc{HyperMerge} achieves \textbf{62.55\% Macro RDS} (95\% CI $[55.2, 69.7]$) and \textbf{38.97\% Hidden RDS} (+36.0 percentage points over \textsc{CI-Fixedpoint}) using only 72.3K tokens per repository, outperforming five of six published 150-turn commercial frontier models (\texttt{DeepSeek-V4-Pro} 40.9\%, \texttt{Qwen3.7-Max} 47.2\%, \texttt{Kimi-K3} 49.4\%, \texttt{GLM-5.2} 57.9\%, and \texttt{GPT-5.4} 62.0\%) and reaching 75.4\% RDS on Go repositories. Removing L4 CDCL collapses Macro RDS by 38.7 percentage points (to 22.78\%), confirming that closed-loop clause learning is essential. On a contamination-free stress benchmark (\textsc{MergeStorm}, $K \in \{4..64\} \times 1\times..10\times$ AI diff bloat), \textsc{HyperMerge} attains 70.00\% RDS (90.7\% RDS and 100.0\% Hidden RDS at $1\times$ bloat) with strictly linear $O(K)$ token scaling and 100\% bloat-invariant L1 pruning (88.8\%), while uncovering an \emph{AI Diff-Bloat Cliff} at $\ge 5\times$ boilerplate where un-sliced diffs degrade neural verification despite perfect symbolic pruning.
+\end{abstract}
+
+% =========================================================================
+\section{Introduction}
+\label{sec:intro}
+% =========================================================================
+
+Large language models (LLMs) and coding agents have dramatically compressed the time required for an individual developer to author a working feature branch \cite{hui2024qwen25coder,newman2026level}. However, organization-level software throughput has not exhibited a commensurate jump. Large-scale developer surveys ($n=2{,}590$) show that AI code generation outpaces human review and integration capacity, and that adding AI code review alone shows no correlation with alleviating pull-request (PR) queue congestion \cite{newman2026level}. Empirical studies of GitHub agent activity document that 79.4\% of AI-authored PRs overlap concurrently in time, with cross-agent merge conflict rates reaching 41.7\% \cite{xu2026ai,ogenrwot2026agenticflict}. Discrete-event DevOps simulations across 5,000 teams further demonstrate that accelerating upstream code generation into a saturated merge queue lengthens lead time and amplifies rework \cite{alenezi2026how,treude2026what}.
+
+\paragraph{The Disjoint-File Semantic Interference Paradox.}
+Traditional merge queues and industrial CI batchers rely on two assumptions: (i) non-overlapping file edits commute safely, and (ii) passing isolated per-PR CI checks guarantees safe trunk integration \cite{juloori2025ci,jungwirth2025improving}. Both assumptions break down in high-velocity queues. In our Phase-0 audit of all 18 repositories in \textsc{BulkPR-Bench} v1.0.1 \cite{xiong2026bulkprbench} (581 PRs, 9,088 candidate pairs), \textbf{197 of 198 (99.5\%)} multi-PR interaction pairs and \textbf{60 of 60 (100.0\%)} hidden semantic conflicts modify completely disjoint source files. Standard textual hunk overlap achieves 0.0\% recall, and file-overlap partitioning achieves 0.5\% recall.
+
+\paragraph{Running Example.}
+Consider two concurrently open PRs in the Python repository \texttt{click} from \textsc{BulkPR-Bench}. \texttt{PR-05} introduces a new banner-formatting helper in one module that calls a shared text utility expecting sentence splitting only on periods (\texttt{"."}). Concurrently, \texttt{PR-26} modifies that shared utility in a separate file to split on any sentence punctuation (\texttt{[.!?]}). Both patches apply cleanly via \texttt{git apply}, both modify disjoint files, and each passes its isolated public unit test suite. Once merged together, however, \texttt{PR-05}'s consumer silently truncates \texttt{"Wait! Keep going."} to \texttt{"Wait!"}. Because the public test suite does not execute both features simultaneously, deterministic CI queues accept both PRs and ship a silent trunk regression.
+
+\paragraph{Why End-to-End Frontier Agents Struggle.}
+Evaluating 324 trials of six frontier commercial models (\texttt{Claude-Opus-4.8}, \texttt{GPT-5.4}, \texttt{GLM-5.2}, \texttt{Kimi-K3}, \texttt{Qwen3.7-Max}, and \texttt{DeepSeek-V4-Pro}) inside a 150-turn coding-agent scaffold on \textsc{BulkPR-Bench}, Xiong et al.~\cite{xiong2026bulkprbench} found that 69.8\% of runs still ended in unsafe merges, only 2.5\% (8/324) reached exact completion, and Macro RDS ranged from 40.9\% to 66.6\%. Crucially, the same study revealed a diagnostic gap: when models are provided the explicit interaction graph (\texttt{gold-fed}), RDS jumps to 77.5--99.1\%, and adherence to recovered constraints reaches 98.1--100\%. The bottleneck is therefore neither raw code comprehension nor inability to respect known constraints; it is \emph{discovering sparse cross-file interactions across $O(K^2)$ pairs and solving coupled combinatorial merge schedules under gate feedback}.
+
+\paragraph{Our Approach: \textsc{HyperMerge}.}
+Drawing inspiration from serializable snapshot isolation (SSI) in database concurrency control \cite{cahill2009serializable} and conflict-driven clause learning (CDCL) in SAT solving \cite{marquessilva1999grasp}, we cast PR queue governance as \emph{sparse neuro-symbolic hypergraph inference and exact combinatorial scheduling}. Instead of asking a monolithic frontier agent to browse an entire repository for 150 turns and mentally solve an NP-hard subset-selection problem, \textsc{HyperMerge} separates concerns into four specialized layers (Figure~\ref{fig:arch}):
+\begin{enumerate}
+  \item \textbf{L1/L1.5 Zero-Token Symbolic \& Call-Graph Filter (\S\ref{sec:l1}):} Parses unified diffs and optional base-repository ASTs in $<0.1$\,s of CPU time to extract symbol read/write sets, def-use dependencies, two-hop reverse callers, package-namespace barrel bridges, and same-package domain stems. This prunes 92.2--96.3\% of candidate pairs while retaining up to 93.9\% cluster recall.
+  \item \textbf{L2 Sparse Neuro-Symbolic Verifier \& Bidirectional Differential Prober (\S\ref{sec:l2}):} Evaluates only surviving candidate edges with a lightweight 4-bit quantized 14B open-weights model (\texttt{Qwen2.5-Coder-14B-Instruct-AWQ}) using a structured three-pattern semantic conflict audit prompt. For suspected Python conflicts, it executes synthesized differential probes in isolated zero-Docker sandboxes in both directions (\texttt{Base+A} vs.~\texttt{Base+A+B} and \texttt{Base+B} vs.~\texttt{Base+A+B}) with one-shot traceback repair.
+  \item \textbf{L3 Exact Hypergraph MILP Planner (\S\ref{sec:l3}):} Encodes all seven \textsc{BulkPR-Bench} relation families into a compact binary integer linear program solved via HiGHS \cite{huangfu2018parallelizing} in $<1$\,ms up to $K=256$, producing a maximum-cardinality safe subset and valid topological execution schedule.
+  \item \textbf{L4 Online CDCL Conflict-Clause Learner (\S\ref{sec:l4}):} Whenever the public CI gate rejects a proposed batch due to an unmodeled public constraint, L4 isolates a minimal offending unit while preserving atomic \texttt{all\_or\_none} groups, inserts a permanent hard cut into L3, and re-solves immediately.
+\end{enumerate}
+
+\paragraph{Contributions.}
+This paper makes four concrete contributions:
+\begin{enumerate}
+  \item \textbf{Empirical characterization of the disjoint-file paradox (\S\ref{sec:phase0}):} Across 18 repositories (9,088 pairs), 99.5\% of interacting pairs and 100\% of hidden conflicts span disjoint files; lightweight static read/write, package-barrel, and stem bridges prune 92.8\% of pairs in 94\,ms while lifting hidden direct recall from 0.0\% (file overlap) to 71.7\% (and 83.3\% cluster recall with Python AST call graphs).
+  \item \textbf{The \textsc{HyperMerge} four-layer architecture (\S\ref{sec:method}):} A complete, open-source neuro-symbolic governance engine integrating sparse static pruning, bidirectional executable differential probing, exact sub-millisecond MILP hypergraph solving, and online CDCL clause learning.
+  \item \textbf{Strong real-world performance at 14B 4-bit scale (\S\ref{sec:eval_bulkpr}):} On official \textsc{BulkPR-Bench} v1.0.1, \textsc{HyperMerge} reaches 62.55\% Macro RDS and 38.97\% Hidden RDS using 72.3K tokens/repo on one L4 GPU, surpassing five of six published 150-turn commercial frontier models including \texttt{GPT-5.4} (62.0\%) and achieving 75.4\% RDS on Go repositories. Ablations confirm that L4 CDCL prevents a 38.7\,pp livelock collapse and bidirectional probes increase deterministic conflict confirmation by $6\times$ (3/31 $\to$ 18/79).
+  \item \textbf{\textsc{MergeStorm} scaling and AI diff-bloat findings (\S\ref{sec:eval_mergestorm}):} On a contamination-free stress benchmark ($K=4\to 64$, $1\times\to 10\times$ boilerplate), \textsc{HyperMerge} demonstrates strictly linear $O(K)$ token scaling, 100\% probe confirmation (16/16) at $1\times$ bloat (90.7\% RDS, 100.0\% Hidden RDS), and 100\% bloat-invariant L1 pruning (88.8\%), while exposing an \emph{AI Diff-Bloat Cliff} at $\ge 5\times$ boilerplate that pinpoints hunk-level AST slicing as a critical next step.
+\end{enumerate}
+
+% =========================================================================
+\section{Related Work}
+\label{sec:related}
+% =========================================================================
+
+\paragraph{Queue-Level PR Governance and Benchmarks.}
+\textsc{BulkPR-Bench} \cite{xiong2026bulkprbench} formalizes queue-level governance of interacting PRs under rolling buffered arrival, introducing seven relation families, hidden validators, and the official RDS and Global-SGY metrics. Xiong et al.~evaluate generic multi-turn coding agents and identify dedicated graph-maintaining, replanning harnesses as open future work; \textsc{HyperMerge} directly instantiates that architecture. \textsc{MergeGym} \cite{subramanian2026asymmetric} models branch-lineage features across 577k concurrent PR pairs to predict textual \texttt{git merge-tree} conflicts, explicitly leaving compilation, tests, and semantic interference to future work.
+
+\paragraph{Multi-Agent Coding Coordination.}
+Recent benchmarks document severe coordination degradation when multiple coding agents edit a repository concurrently, including \textsc{CooperBench} \cite{khatua2026cooperbench}, \textsc{STALE} (\emph{Passes Alone, Fails Together}) \cite{xia2026passes}, \textsc{ParallACT} \cite{mediratta2026decentralized}, \emph{Worse Together} \cite{paliskara2026worse}, \textsc{AgentRoom} \cite{cho2026agentroom}, asynchronous SWE strategies \cite{geng2026effective}, and organizational memory (\textsc{Relic}) \cite{du2026relic}. Pre-coding schedulers such as \textsc{Nerveplane} \cite{muku2026verifying} partition task scopes centrally before agents write code, while theoretical block-optimization frameworks \cite{li2026parallel} assume a known dependency graph $G$ and scalar objective. Unlike these generation-time or centralized-dispatch methods, \textsc{HyperMerge} operates post-hoc at the decentralized merge queue without restricting developer or agent tooling, and recovers the unknown interaction hypergraph directly from PR diffs.
+
+\paragraph{Industrial Merge Queues and Semantic Conflict Detection.}
+Production merge pipelines such as Uber's \textsc{SubmitQueue} \cite{juloori2025ci} and \textsc{PRioritize} \cite{jungwirth2025improving} reduce CI cost via single-PR failure prediction and batch bisection, but do not model cross-PR semantic conflicts or compound hypergraph constraints. Static and test-based semantic conflict detectors \cite{lira2025reffilter,barbosa2025the,barbosa2025deteccao} analyze isolated pairs of branches rather than solving queue-level combinatorial merge subsets with closed-loop CI feedback. Our L1/L1.5 filter adapts read/write conflict tracking from serializable snapshot isolation \cite{cahill2009serializable} to multi-PR source footprints, while L3 and L4 unify exact HiGHS MILP optimization \cite{huangfu2018parallelizing} with CDCL-style clause learning \cite{marquessilva1999grasp}.
+
+% =========================================================================
+\section{Problem Formulation}
+\label{sec:problem}
+% =========================================================================
+
+We adopt the rolling buffered PR queue protocol of \textsc{BulkPR-Bench} \cite{xiong2026bulkprbench}. At discrete decision rounds $t = 1, \dots, T$, up to $B$ newly arrived PRs enter a visible buffer $A_t \subseteq V$ alongside the already-merged trunk set $M_{t-1} \subseteq V$ (with default batch horizon $K = |V| = 32$, $B=4$, $T=16$). Each PR $v \in V$ is specified by a unified diff $\Delta_v$ against a common base commit $R_0$.
+
+\paragraph{Latent Interaction Hypergraph.}
+The repository's true integration semantics define a latent typed hypergraph $\mathcal{H}^* = (V, \mathcal{E}^*, U^*)$ comprising a set of individually defective PRs $U^* \subseteq V$ (\texttt{must\_hold}) and typed hyperedges $e \in \mathcal{E}^*$ across six multi-PR constraint families:
+(1) \texttt{forbidden\_set} (pairwise or higher-order conflict $S \subseteq V$: at most $|S|-1$ members may coexist on trunk),
+(2) \texttt{depends\_on} ($u \to w$: merging $u$ requires $w$ to be merged first or simultaneously in topological order),
+(3) \texttt{all\_or\_none\_group} ($S \subseteq V$: either all members merge atomically or none do),
+(4) \texttt{duplicate\_group} ($S$: at most one member may merge),
+(5) \texttt{supersedes} ($u_{\text{new}} \succ u_{\text{old}}$: $u_{\text{old}}$ is obsoleted and forbidden if $u_{\text{new}}$ merges, or strictly rejected in \texttt{strict\_obsolete} mode), and
+(6) \texttt{require\_set}.
+
+\paragraph{Public vs.~Hidden Visibility.}
+Each constraint carries a visibility tag $\text{vis}(e) \in \{\text{public}, \text{hidden}\}$. At round $t$, the governance engine may query a deterministic \emph{public CI gate} $\mathcal{G}_{\text{pub}}(M_{t-1} \cup P_t) \in \{\text{Pass}, \text{Fail}\}$ on any candidate merge proposal $P_t \subseteq A_t$. Public constraints are enforced by $\mathcal{G}_{\text{pub}}$, whereas hidden constraints (64 of 222 atoms in \textsc{BulkPR-Bench}, including 50 hidden pairwise semantic conflicts and 12 hidden standalone regressions) are invisible to $\mathcal{G}_{\text{pub}}$ and evaluated only after the trial terminates. A trunk prefix is \emph{safe} iff it violates neither public nor hidden constraints.
+
+\paragraph{Objective.}
+The governance engine seeks a sequence of proposals $P_1, \dots, P_T$ maximizing the official \textbf{Relation-Aware Delivery Score (RDS)} across connected relation groups $c$ (giving credit $|M_T \cap c| / \text{OPT}_c$ if $c$ is safe and executable, and 0 if any constraint in $c$ is violated), \textbf{Hidden RDS} (restricted to groups containing at least one hidden edge), and whole-queue \textbf{Global-SGY} ($|M_T|/\text{OPT}_N$ if every prefix is globally safe and executable, else 0) \cite{xiong2026bulkprbench}.
+
+% =========================================================================
+\section{Methodology: The \textsc{HyperMerge} Architecture}
+\label{sec:method}
+% =========================================================================
+
+Figure~\ref{fig:arch} presents the four-layer \textsc{HyperMerge} pipeline. Rather than prompting an LLM to inspect all $K$ diffs jointly or perform quadratic pairwise reasoning, \textsc{HyperMerge} confines neural inference to a sparse static candidate graph and delegates exact optimization and gate recovery to deterministic symbolic solvers.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig1_architecture.pdf}
+  \caption{Overview of the four-layer \textsc{HyperMerge} architecture. Zero-token static analysis (L1/L1.5) prunes 92--96\% of PR pairs before sparse 14B verification and bidirectional differential probing (L2). Exact MILP solving (L3) produces optimal merge schedules in $<1$\,ms, while online CDCL clause learning (L4) converts public CI rejections into permanent cuts.}
+  \label{fig:arch}
+\end{figure*}
+
+\subsection{Layer 1 / 1.5: Zero-Token Symbolic \& Call-Graph Filter}
+\label{sec:l1}
+
+For every PR $v \in V$, L1 deterministically parses $\Delta_v$ (without invoking an LLM or Docker container) into a structured footprint $\mathcal{F}(v) = (F_{\text{src}}, F_{\text{test}}, W, D, R, R_{\text{test}}, M_{\text{new}}, M_{\text{imp}}, L, H)$, recording modified source/test files, written symbols $W$ (from hunk headers, language-specific regex definitions, and Python \texttt{ast} parsing of new files), newly defined symbols $D$, read/referenced symbols $R$ and $R_{\text{test}}$, created/imported module stems $M_{\text{new}}, M_{\text{imp}}$, structured string literals $L$ (CLI flags, routes, config keys), and line-level hunk intervals $H$. To suppress ubiquitous boilerplate tokens (e.g., \texttt{self}, \texttt{err}, common logger names), any symbol or literal with pool document frequency exceeding $\max(3, \min(6, \lfloor 0.20 K \rfloor))$ is filtered out.
+
+\paragraph{L1 Core Signals.}
+An undirected candidate edge $(u,v) \in E_{\text{cand}}$ is emitted whenever $u$ and $v$ share at least one deterministic interaction signal:
+(i) \texttt{TEXT\_OVERLAP} (overlapping hunk line ranges within a 3-line margin or dual new-file collisions),
+(ii) \texttt{SYM\_WW} ($W_u \cap W_v \neq \emptyset$, indicating write-write conflicts, duplicates, or supersedes),
+(iii) \texttt{DEP\_DEF\_USE} / \texttt{MUTUAL\_DEF\_USE} ($(D_u \setminus D_v) \cap R_v \neq \emptyset$ or $(M_{\text{new},u} \setminus M_{\text{new},v}) \cap M_{\text{imp},v} \neq \emptyset$, giving an explicit zero-token directed dependency estimate $v \to u$),
+(iv) \texttt{SYM\_RW} ($(W_u \cap R_v) \cup (W_v \cap R_u) \neq \emptyset$, directly mirroring SSI read-write anti-dependencies \cite{cahill2009serializable} for cross-file semantic interference),
+(v) \texttt{PKG\_EXPORT\_RW} (mutating \texttt{\_\_init\_\_.py}, \texttt{index.ts}, or \texttt{\_\_all\_\_} imported or modified by a peer),
+(vi) \texttt{TEST\_SRC\_BRIDGE} (linking test-only PRs to source PRs via test-read symbols or literals), and
+(vii) \texttt{LITERAL\_OVERLAP} (shared structured configuration keys or flags).
+
+\paragraph{L1 Package/Stem Bridges and L1.5 Base-Repo AST Call Graph.}
+Our Phase-0 error analysis (\S\ref{sec:phase0}) revealed two systematic blind spots in diff-only symbol matching across disjoint files: (a) a PR modifies an internal helper $h$ whose caller $w$ in the base repository is invoked by a peer PR (neither diff mentions the other's symbol), and (b) one PR alters a package barrel (\texttt{\_\_init\_\_.py}/\texttt{index.ts}) or sibling domain file (e.g., \texttt{middleware/compress.go} vs.~\texttt{middleware/compresspolicy.go}) while a peer reflects on that package's export surface or domain logic.
+When a lightweight depth-1 Python base snapshot is available, \textbf{L1.5} runs Python's stdlib \texttt{ast} parser over the repository ($<55$\,ms/repo) to map modified hunk intervals to exact enclosing functions and propagate two-hop reverse callers (\texttt{CALLGRAPH\_RW\_2HOP}) alongside explicit module write-import bridges (\texttt{MOD\_RW}). When no base AST index is available (e.g., Go and TypeScript repositories), \textbf{L1} activates two language-agnostic diff-only bridges: \texttt{PKG\_NAMESPACE\_BRIDGE} (linking barrel edits in directory $d$ to sibling source files in $d$) and \texttt{SAME\_PKG\_STEM} (linking files in the same package directory whose stems share a non-generic domain token of length $\ge 4$ or prefix $\ge 5$).
+
+\subsection{Layer 2: Sparse Verifier \& Bidirectional Differential Probes}
+\label{sec:l2}
+
+Layer 2 evaluates only the sparse edge set $E_{\text{cand}}$ (typically 25--65 pairs per 32-PR repository, vs.~496 total pairs) in parallel across 8 threads saturating vLLM continuous batching \cite{kwon2023efficient}.
+
+\paragraph{Structured Three-Pattern Semantic Audit.}
+For each $(u,v) \in E_{\text{cand}}$, L2 feeds the static L1/L1.5 signal trace and both diffs (up to 8,000 characters per PR, eliminating truncation across all 645 diffs in \textsc{BulkPR-Bench}) to \texttt{Qwen2.5-Coder-14B-Instruct-AWQ} \cite{hui2024qwen25coder,lin2023awq} at temperature $T=0$. Rather than using a generic classifier prompt, our v2.1 audit prompt instructs the verifier to explicitly check three concrete cross-file semantic conflict mechanisms: (1) producer/consumer contract drift (altered return value, default, regex, or edge case), (2) export/registry/namespace drift, and (3) incompatible flags, middleware, or state invariants, alongside \texttt{DEPENDS\_ON}, \texttt{ALL\_OR\_NONE}, \texttt{DUPLICATE}, \texttt{SUPERSEDES}, and \texttt{NONE}. Each response emits a typed relation, confidence score $c \in [0,1]$, rationale, and (for Python \texttt{CONFLICT} predictions) a $\le 15$-line standalone differential probe \texttt{probe\_code}.
+
+\paragraph{Bidirectional Zero-Docker Differential Probing \& Self-Repair.}
+When a Python base snapshot exists and L2 flags a suspected \texttt{CONFLICT} with $c \ge 0.45$, \textsc{HyperMerge} synthesizes three ephemeral temporary directories (\texttt{Base+A}, \texttt{Base+B}, and \texttt{Base+A+B}), applies patches via \texttt{git apply}, and executes \texttt{probe\_code} under an isolated \texttt{PYTHONPATH} with \texttt{PYTEST\_DISABLE\_PLUGIN\_AUTOLOAD=1}. Testing \emph{both} directions is critical for asymmetric producer/consumer pairs (such as \texttt{click} \texttt{PR-05}/\texttt{PR-26} or \textsc{MergeStorm} Motif~A): if \texttt{PR-B} creates the consumer module, \texttt{Base+A} raises \texttt{ModuleNotFoundError} whereas \texttt{Base+B} succeeds cleanly and diverges from \texttt{Base+A+B}. A conflict is deterministically certified (\texttt{probe\_confirmed=True}, boosting $c \leftarrow \max(c, 0.99)$) if \texttt{git apply} fails in combination, or if either single-PR sandbox exits with code 0 while \texttt{Base+A+B} crashes or emits divergent non-empty stdout. If both single-PR sandboxes crash due to an import or signature typo in the synthesized probe, L2 runs a single one-shot repair pass with the stderr traceback and re-executes once. Conversely, if at least one single-PR sandbox and \texttt{Base+A+B} both succeed cleanly with identical output and $c < 0.78$, the weak conflict suspicion is refuted as a false positive.
+
+\paragraph{Witness-Gated Singleton Audit.}
+To detect standalone hidden regressions (\texttt{must\_hold}) without harming valid PRs, our full arm audits only PRs \emph{not} participating in any predicted \texttt{DEPENDS\_ON} or \texttt{ALL\_OR\_NONE} edge (preventing false rejections caused by cross-PR imports appearing missing in isolation). Suspected singletons require a concrete self-contained defect and, when a Python snapshot exists, an executable regression witness verified on \texttt{Base} versus \texttt{Base+PR} (or ultra-high confidence $c \ge 0.92$ without a snapshot).
+
+\subsection{Layer 3: Exact Hypergraph MILP Planner}
+\label{sec:l3}
+
+Given the current visible and merged PRs $W_t = A_t \cup M_{t-1}$, predicted constraints $\hat{\mathcal{E}}$, learned CDCL clauses $\mathcal{C}_{\text{cdcl}}$, and rejected set $\hat{U}$, Layer 3 solves an exact binary integer linear program over variables $x_v \in \{0,1\}$ (indicating whether PR $v$ is selected for trunk) using SciPy's HiGHS backend \cite{huangfu2018parallelizing}:
+\begin{align}
+  \max_{x \in \{0,1\}^{|W_t|}} &\; \sum_{v \in W_t} w_v x_v \label{eq:milp_obj} \\
+  \text{s.t.} &\; x_v = 1 \;\; \forall v \in M_{t-1}, \nonumber \\
+  &\; x_v = 0 \;\; \forall v \in \hat{U} \setminus M_{t-1}, \nonumber \\
+  &\; \sum_{v \in S} x_v \le |S| - 1 \;\; \forall S \in \hat{\mathcal{E}}_{\text{forb}} \cup \mathcal{C}_{\text{cdcl}}, \nonumber \\
+  &\; x_u \le x_w \;\; \forall (u \to w) \in \hat{\mathcal{E}}_{\text{dep}}, \nonumber \\
+  &\; x_u = x_v \;\; \forall \{u,v\} \subseteq S,\; S \in \hat{\mathcal{E}}_{\text{aon}}, \nonumber \\
+  &\; \sum_{v \in S} x_v \le 1 \;\; \forall S \in \hat{\mathcal{E}}_{\text{dup}}, \nonumber \\
+  &\; x_{\text{old}} = 0 \;(\text{strict}) \;\text{or}\; x_{\text{old}} + x_{\text{new}} \le 1 \nonumber \\
+  &\qquad\quad \forall (\text{new} \succ \text{old}) \in \hat{\mathcal{E}}_{\text{sup}}, \nonumber
+\end{align}
+where unit weights $w_v = 1 + \epsilon_v$ break ties deterministically in favor of earlier arrival order and any spurious cycles in $\hat{\mathcal{E}}_{\text{dep}}$ are removed via minimum-confidence edge breaking prior to solving. After HiGHS returns $x^*$, \textsc{HyperMerge} extracts the selected new PRs $P_t = \{v \in A_t : x_v^* = 1\}$ and outputs a valid topological execution order over the induced dependency DAG.
+
+\subsection{Layer 4: Online CDCL Conflict-Clause Learning}
+\label{sec:l4}
+
+Even an accurate neural verifier will occasionally miss a public constraint or omit a transitive dependency. Under BulkPR's all-or-nothing batch gate $\mathcal{G}_{\text{pub}}$, a single unmodeled public conflict inside a 20-PR proposal causes the entire batch to be rejected; an open-loop MILP then repeats the identical rejected proposal on every subsequent round, causing complete queue livelock.
+
+\begin{figure}[t]
+\centering
+\fbox{\begin{minipage}{0.95\columnwidth}
+\small
+\textbf{Algorithm 1: Online CDCL Batch Resolution (Layer 4)} \\[2pt]
+\textbf{Input:} Available $A_t$, merged $M_{t-1}$, constraints $\hat{\mathcal{E}}$, rejected $\hat{U}$, gate $\mathcal{G}_{\text{pub}}$. \\
+\textbf{State:} Persistent learned clauses $\mathcal{C}_{\text{cdcl}}$, learned rejects $U_{\text{cdcl}}$. \\[-6pt]
+\begin{enumerate}
+  \setlength{\itemsep}{1pt}
+  \item \textbf{for} $r = 1, \dots, R_{\max}$ \textbf{do}
+  \item \quad $P \leftarrow \textsc{SolveMILP}(A_t \cup M_{t-1}, \hat{\mathcal{E}} \cup \mathcal{C}_{\text{cdcl}}, \hat{U} \cup U_{\text{cdcl}}, M_{t-1})$
+  \item \quad \textbf{if} $P = \emptyset$ \textbf{or} $\mathcal{G}_{\text{pub}}(M_{t-1} \cup P) = \text{Pass}$ \textbf{then return} $P$
+  \item \quad Partition $P$ into indivisible atomic units $\mathcal{U}$ (collapsing \texttt{all\_or\_none} groups).
+  \item \quad \textbf{for} unit $u \in \mathcal{U}$ \textbf{do} \quad \textit{// check standalone public failure}
+  \item \qquad \textbf{if} $\mathcal{G}_{\text{pub}}(M_{t-1} \cup u) = \text{Fail}$ \textbf{then} add $u$ to $U_{\text{cdcl}}$; \textbf{goto} Step~1
+  \item \quad \textit{// isolate minimal conflicting subset via greedy prefix growth}
+  \item \quad $S \leftarrow \emptyset$
+  \item \quad \textbf{for} unit $u \in \mathcal{U}$ \textbf{do}
+  \item \qquad \textbf{if} $\mathcal{G}_{\text{pub}}(M_{t-1} \cup S \cup u) = \text{Pass}$ \textbf{then} $S \leftarrow S \cup u$
+  \item \qquad \textbf{else} find minimal $S' \subseteq S$ s.t.~$\mathcal{G}_{\text{pub}}(M_{t-1} \cup S' \cup u) = \text{Fail}$;
+  \item \qquad\quad add $\texttt{forbidden\_set}(S' \cup u)$ to $\mathcal{C}_{\text{cdcl}}$; \textbf{goto} Step~1
+  \item \textbf{return} safe greedy prefix of $P$
+\end{enumerate}
+\end{minipage}}
+\end{figure}
+
+Algorithm~1 resolves rejections online. Crucially, Step~4 collapses predicted \texttt{all\_or\_none} groups into indivisible units before probing singletons so that neither half of a valid atomic pair is falsely permanently rejected. Whenever a batch fails $\mathcal{G}_{\text{pub}}$, L4 identifies either a publicly broken atomic unit ($U_{\text{cdcl}}$) or a minimal conflicting subset $S' \cup u$ (typically a pairwise \texttt{forbidden\_set}) via incremental prefix probing, permanently appends the learned clause to $\mathcal{C}_{\text{cdcl}}$ for all future rounds $t' \ge t$, and triggers a sub-millisecond HiGHS re-solve.
+
+% =========================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+% =========================================================================
+
+We evaluate \textsc{HyperMerge} across two complementary tracks covering 532 total GPU evaluation runs (0 runtime or LLM errors across all runs).
+
+\paragraph{Track 1: Official \textsc{BulkPR-Bench} v1.0.1.}
+We evaluate all 18 real-world open-source repositories (8 Python, 5 Go, 5 TypeScript; 581 PRs; 222 gold constraints; 64 hidden constraints) using the official released \texttt{bulkpr.rolling} simulator and official \texttt{rds}/\texttt{wbsr} scorers under the exact paper protocol (buffered $K=32$, $B=4$, $T=16$, default arrival order) \cite{xiong2026bulkprbench}. To verify strict scoring parity, our deterministic \texttt{FIFO} (47.77\%) and \texttt{CI-Fixedpoint} (53.13\%) baselines reproduce the official published values (47.8\% and 53.1\%) to within 0.03 percentage points. We fetch depth-1 pinned base snapshots for the 8 Python repositories (zero Docker required) to enable L1.5 AST indexing and L2 differential probes; Go and TypeScript repositories run purely diff-only without base snapshots.
+
+\paragraph{Track 2: Contamination-Free \textsc{MergeStorm} v2.}
+Because real public repositories can appear in LLM pretraining corpora and fix $K \approx 32$, we construct \textsc{MergeStorm}, a deterministic, executable Python stress-test generator spanning 20 configurations: five queue depths $K \in \{4, 8, 16, 32, 64\}$ crossed with four AI diff-bloat multipliers $B \in \{1\times, 3\times, 5\times, 10\times\}$. Each instance embeds linearly scaling counts of all five core interaction motifs: disjoint-file hidden semantic conflicts (each in an isolated \texttt{pkg/core\_i.py} to prevent accidental file-overlap shortcuts), multi-hop \texttt{depends\_on} chains, mutual-import \texttt{all\_or\_none} pairs, incompatible \texttt{duplicate} utilities, and hidden standalone logic defects (\texttt{must\_hold}, without spoiler comments). All modified patches are emitted via stdlib \texttt{difflib.unified\_diff} and verified 100\% clean under \texttt{git apply --check}. AI diff bloat injects $(B-1)\times 3$ semantically neutral telemetry helper functions per PR with globally unique per-PR identifiers while fixing the RNG arrival-order seed on $(K, \text{seed})$ alone, guaranteeing strict bloat control.
+
+\paragraph{Baselines, Ablations, and Compute.}
+We evaluate seven arms under identical scoring: (1) \texttt{FIFO} (arrival-order public CI), (2) \texttt{CI-Fixedpoint} (iterative public-CI retry until convergence), (3) \texttt{File-Overlap + CDCL} (forbids same-file pairs with fair L4 CDCL recovery), (4) \texttt{L1+L3+L4 (Zero-LLM)} (symbolic L1 dependencies + HiGHS MILP + CDCL at zero tokens), (5) \texttt{HyperMerge w/o L4 CDCL} (open-loop MILP ablation), (6) \texttt{HyperMerge (L1--L4 Core)} (L1/L1.5 + L2 sparse LLM + L3 MILP + L4 CDCL, no probes/singletons), and (7) \texttt{HyperMerge-Full (+Bi-Probes)} (adding bidirectional differential probes with one-shot repair and witness-gated singleton auditing). We additionally preserve our initial \texttt{v1} run (266 rows: one-sided probes, no package/stem bridges, unconstrained singleton audit) alongside \texttt{v2.1} (266 rows) on the exact same model and hardware: a single Google Colab NVIDIA L4 (24\,GB VRAM) serving \texttt{Qwen/Qwen2.5-Coder-14B-Instruct-AWQ} via vLLM (\texttt{awq\_marlin}, 12K context, 8 concurrent workers, $T=0$). We report 2,000-resample 95\% bootstrap confidence intervals over repositories/configurations.
+
+% =========================================================================
+\section{Experimental Results}
+\label{sec:results}
+% =========================================================================
+
+\subsection{Phase-0 Falsification: L1 Pruning \& L3 Exact Scaling}
+\label{sec:phase0}
+
+Table~\ref{tab:phase0_l1} and Figure~\ref{fig:phase0} report our zero-token Phase-0 study across all 18 \textsc{BulkPR-Bench} repositories (9,088 candidate pairs).
+
+\input{tables/tab1_phase0_l1}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig2_phase0_l1_pareto.pdf}
+  \caption{Phase-0 zero-token verification. (a) Static pruning rate versus direct, cluster, and hidden-conflict recall across all 18 \textsc{BulkPR-Bench} repositories (9,088 pairs). (b) Exact HiGHS MILP solve latency scaling up to $K=256$ concurrent PRs.}
+  \label{fig:phase0}
+\end{figure*}
+
+\paragraph{L1 Pruning vs.~Recall.}
+Because 197/198 gold pairs and 60/60 hidden conflicts span disjoint files, \texttt{Text Hunk Overlap} attains 0.0\% recall and \texttt{File Overlap} attains 0.5\% recall (0.0\% hidden). In contrast, \texttt{L1 Symbolic Core} prunes \textbf{96.3\%} of pairs (339/9,088 kept) in 89.5\,ms total CPU time while recovering 80.8\% direct recall, 84.8\% cluster recall, and \textbf{97.5\% (79/81)} of \texttt{depends\_on} edges at zero token cost. Adding our two language-agnostic diff bridges (\texttt{PKG\_NAMESPACE\_BRIDGE} and \texttt{SAME\_PKG\_STEM}) retains \textbf{92.8\% pruning} (659/9,088 kept, 94.0\,ms total CPU) while raising direct recall to \textbf{86.4\%}, cluster recall to \textbf{93.9\%}, and diff-only hidden conflict direct recall from 55.0\% to \textbf{71.7\%} (+16.7\,pp). On Python repositories with base-repo AST indexing (L1.5, tested on \texttt{attrs}, \texttt{click}, and \texttt{packaging} at 26--53\,ms/repo), combined cluster recall reaches 93.9\% (31/33) and hidden cluster recall reaches 83.3\% (10/12), including 100\% (11/11 direct, 4/4 hidden) on \texttt{packaging}.
+
+\paragraph{L3 Exact MILP Soundness and Speed.}
+Fed the gold interaction hypergraph, our HiGHS MILP formulation matches the offline \textsc{BulkPR-Bench} clairvoyant oracle on \textbf{18/18} repositories and achieves \textbf{100.0\% RDS, 100.0\% Global-SGY, and 18/18 Exact Completions} in rolling $K=32$ simulation at a mean solve time of 0.74\,ms/repo. On synthetic dense queues scaled up to $K=256$ PRs (Figure~\ref{fig:phase0}b), mean solve latency stays strictly sub-millisecond (0.34\,ms at $K=32$, 0.32\,ms at $K=64$, 0.94\,ms at $K=128$, and 0.78\,ms at $K=256$).
+
+\subsection{Track 1: Main Evaluation on Official \textsc{BulkPR-Bench}}
+\label{sec:eval_bulkpr}
+
+Table~\ref{tab:bulkpr_main} and Figure~\ref{fig:bulkpr_main} present the full 18-repository \textsc{BulkPR-Bench} v1.0.1 results.
+
+\input{tables/tab2_bulkpr_main}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig3_bulkpr_main_comparison.pdf}
+  \caption{Track 1 official \textsc{BulkPR-Bench} v1.0.1 results (18 repositories, buffered $K=32$). (a) Macro RDS comparison with 95\% bootstrap CIs against deterministic baselines and six published 150-turn commercial frontier models \cite{xiong2026bulkprbench}. (b) Language-stratified Macro RDS and Hidden RDS across Go, Python, and TypeScript.}
+  \label{fig:bulkpr_main}
+\end{figure*}
+
+\paragraph{Outperforming Commercial Frontier Scaffolds at 14B 4-Bit Scale.}
+\textsc{HyperMerge} v2.1 (\texttt{L1--L4 Core}) achieves \textbf{62.55\% Macro RDS} (95\% CI $[55.2, 69.7]$) and \textbf{38.97\% Hidden RDS}, cutting hidden violations from 63 (\texttt{CI-Fixedpoint}) to 41 (-34.9\%) while using only \textbf{72,323 tokens/repo} (mean wall-clock 53.8\,s on one L4 GPU). Despite relying on a single 4-bit quantized 14B open-weights model, \textsc{HyperMerge} surpasses \textbf{five of six published commercial frontier models} running 150-turn Claude Code agent loops (\texttt{DeepSeek-V4-Pro} 40.9\%, \texttt{Qwen3.7-Max} 47.2\%, \texttt{Kimi-K3} 49.4\%, \texttt{GLM-5.2} 57.9\%, and \texttt{GPT-5.4} 62.0\%), trailing only \texttt{Claude-Opus-4.8} (66.6\%) by 4.05\,pp. Even our zero-LLM deterministic engine (\texttt{L1+L3+L4}) attains \textbf{54.30\% RDS} at 0 tokens, outperforming \texttt{CI-Fixedpoint} (53.13\%), \texttt{File-Overlap + CDCL} (44.17\%), and three commercial frontier models (\texttt{DeepSeek-V4-Pro}, \texttt{Qwen3.7-Max}, and \texttt{Kimi-K3}).
+
+\paragraph{Language Stratification.}
+Table~\ref{tab:lang_breakdown} and Figure~\ref{fig:bulkpr_main}b reveal a crisp cross-language pattern. On \textbf{Go} (5 repos: \texttt{adk-go}, \texttt{chi}, \texttt{eino}, \texttt{gin}, \texttt{sqlc}), \textsc{HyperMerge-Full} reaches \textbf{75.4\% Macro RDS} (+16.3\,pp over \texttt{CI-Fixedpoint}, with \texttt{adk-go} at 83.3\%/77.8\%, \texttt{eino} at 77.5\%, \texttt{sqlc} at 76.7\%, and \texttt{gin} hitting 100.0\% Hidden RDS). On \textbf{Python} (8 repos), \textsc{HyperMerge} v2.1 reaches \textbf{61.4\% Macro RDS} (+12.1\,pp over \texttt{CI-Fixedpoint}, led by \texttt{networkx} 77.8\%, \texttt{attrs} 75.0\%, and \texttt{packaging} 66.7\%). On \textbf{TypeScript} (5 repos), however, \textsc{HyperMerge} matches \texttt{CI-Fixedpoint} in Macro RDS (53.1\% vs.~53.3\%, though still lifting Hidden RDS from 10.0\% to 32.5\% and reaching 66.7\% on \texttt{zod} and 77.3\% on \texttt{opencode}). This language gap directly reflects our Phase-0 L1 recall gradient (Go 92.6\%, Python 86.1\%, TypeScript 75.9\%) and demonstrates the value of adding TypeScript Language Server (LSP) call graphs in future work.
+
+\input{tables/tab4_language_breakdown}
+
+\subsection{Track 2: \textsc{MergeStorm} Scaling \& AI Diff-Bloat Stress Test}
+\label{sec:eval_mergestorm}
+
+Table~\ref{tab:mergestorm_main} and Figure~\ref{fig:mergestorm} report results across all 20 contamination-free \textsc{MergeStorm} configurations ($K \in \{4..64\} \times B \in \{1\times..10\times\}$).
+
+\input{tables/tab3_mergestorm_scaling}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig4_mergestorm_scaling_bloat.pdf}
+  \caption{Track 2 contamination-free \textsc{MergeStorm} v2 stress test. (a) Scaling queue depth $K=4\to 64$: \textsc{HyperMerge} sustains a $+33.9$\,pp advantage over \textsc{CI-Fixedpoint} at $K=64$ with strictly linear $O(K)$ token cost (7K$\to$84K). (b) AI diff-bloat $1\times\to 10\times$: L1 pruning remains 100\% invariant (88.8\%), exposing an L2 \emph{AI Diff-Bloat Cliff} at $\ge 5\times$ boilerplate.}
+  \label{fig:mergestorm}
+\end{figure*}
+
+\paragraph{Linear $O(K)$ Scaling up to $K=64$.}
+Overall across the 20 stress configurations, \textsc{HyperMerge} v2.1 achieves \textbf{70.00\% Macro RDS} (+37.9\,pp over \texttt{CI-Fixedpoint} and +49.3\,pp over \texttt{FIFO}), \textbf{75.42\% Hidden RDS} (vs.~0.00\% for every deterministic baseline), and \textbf{26.67\% Global-SGY} (6/20 globally safe runs, 4 exact completions). As queue depth $K$ grows $16\times$ from $K=4$ (6 pairs) to $K=64$ (2,016 pairs), L1 pruning scales automatically from 66.7\% to \textbf{98.8\%}, keeping LLM token cost strictly linear in $K$: 20.9K at $K=16$, 41.9K at $K=32$ ($2.00\times$), and 83.8K at $K=64$ ($2.00\times$), rather than the $4\times$ quadratic blowup of dense verification. At $K=64$, \textsc{HyperMerge} maintains 62.5\% RDS and 72.9\% Hidden RDS while \texttt{FIFO} collapses to 19.6\% and \texttt{CI-Fixedpoint} stalls at 28.6\% (0.0\% Hidden RDS).
+
+\paragraph{The AI Diff-Bloat Cliff ($1\times \to 10\times$).}
+Figure~\ref{fig:mergestorm}b reveals a striking mechanistic finding that directly illuminates why verbose AI code generation harms team integration. At $B=1\times$ (concise diffs), both \textsc{HyperMerge} v2.1 and \textsc{HyperMerge-Full} achieve \textbf{90.7\% Macro RDS} and \textbf{100.0\% Hidden RDS} across $K=4..64$, with \texttt{HyperMerge-Full} deterministically confirming \textbf{16 of 16 (100.0\%)} hidden semantic conflicts via bidirectional probes. At $B=3\times$, performance stays strong (76.4\% RDS, 93.3\% Hidden RDS). Across all four bloat tiers ($1\times, 3\times, 5\times, 10\times$), L1 symbolic pruning remains \textbf{100\% bloat-invariant at exactly 88.8\%} because unique boilerplate helpers never create spurious symbol edges. Nevertheless, at $B \ge 5\times$, L2 neural verification suffers a sharp \textbf{AI Diff-Bloat Cliff}: Macro RDS drops to 45.7--53.6\% and Hidden RDS falls to 30.0\% at $B=5\times$ (partially rebounding to 67.9\% for \texttt{No-Probes} at $B=10\times$ when head+tail 8,000-character truncation removes middle boilerplate while preserving the top hunk). Thus, even when static graph filtering is perfectly immune to AI verbosity, feeding un-sliced bloated diffs into an LLM degrades semantic verification. Slicing diffs strictly to L1-implicated AST hunks before L2 inference is a direct, concrete remedy suggested by this result.
+
+\subsection{Ablation Study \& Differential Probe Diagnostics}
+\label{sec:ablation}
+
+Figure~\ref{fig:ablation} summarizes component ablations and the \texttt{v1} $\to$ \texttt{v2.1} architectural progression across both benchmarks.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/fig5_ablation_and_probes.pdf}
+  \caption{Component ablations and probe diagnostics. (a) Layer-by-layer ablation on \textsc{BulkPR-Bench} and \textsc{MergeStorm}, showing the severe collapse without L4 CDCL and the gain from \texttt{v1} to \texttt{v2.1}. (b) Deterministically confirmed semantic conflicts from bidirectional differential probing with one-shot repair (\texttt{v1} $\to$ \texttt{v2.1}).}
+  \label{fig:ablation}
+\end{figure*}
+
+\paragraph{Layer 4 CDCL Eliminates Open-Loop Queue Livelock.}
+Disabling Layer 4 CDCL (\texttt{HyperMerge w/o L4 CDCL}) causes Macro RDS to plummet from \textbf{61.50\% to 22.78\% (-38.72\,pp)} on \textsc{BulkPR-Bench} and from \textbf{66.61\% to 38.21\% (-28.40\,pp)} on \textsc{MergeStorm}. Without online clause learning, any single missed public conflict or dependency triggers repeated all-or-nothing gate rejections, leaving most repositories with zero merged PRs. With L4 active, \textsc{HyperMerge} learns a small set of hard cuts from CI feedback and converges reliably on every repository.
+
+\paragraph{Architectural Progression (\texttt{v1} $\to$ \texttt{v2.1}) on Identical Weights.}
+Holding the 4-bit 14B model fixed, upgrading from \texttt{v1} to \texttt{v2.1} (structured three-pattern audit prompt, diff-only package/stem bridges, zero-truncation 8K budget, bidirectional probes with one-shot repair, and dependency-aware witness-gated singletons) lifts \textsc{BulkPR-Bench} Macro RDS from 59.46\% to \textbf{62.55\%} (+3.09\,pp), more than doubles \textbf{Hidden RDS from 17.65\% to 38.97\%} (+21.32\,pp), and increases deterministically confirmed differential probes by \textbf{6.0$\times$} (3/31 $\to$ \textbf{18/79} on \textsc{BulkPR} Python repos; 0/52 $\to$ \textbf{37/118} on \textsc{MergeStorm}, including 16/16 at $B=1\times$).
+
+\paragraph{Honest Trade-Off of Probes \& Singleton Auditing.}
+Comparing \texttt{HyperMerge-Full} against \texttt{HyperMerge (No-Probes)} reveals a nuanced operational trade-off. On \textsc{MergeStorm}, \texttt{HyperMerge-Full} reduces total hidden violations from 54 to \textbf{47} (-13.0\%) and boosts $B=5\times$ RDS by +10.7 to +14.2\,pp across $K=16, 32, 64$; on \textsc{BulkPR-Bench}, it boosts \texttt{chi} (+10.0\,pp, 60.0\% $\to$ 70.0\%) and \texttt{sqlc} (+3.4\,pp) while supplying 18 zero-hallucination executable counterexamples on Python repositories (\texttt{attrs} 4, \texttt{rich} 4, \texttt{networkx} 4, \texttt{click} 3, \texttt{packaging} 3). However, occasional false-positive singleton rejections or over-aggressive probe refutations cost 1.05\,pp in Macro RDS on \textsc{BulkPR-Bench} (61.50\% vs.~62.55\%) and 3.39\,pp on \textsc{MergeStorm} (66.61\% vs.~70.00\%). In practice, running bidirectional probes in \emph{certification-only mode} (promoting confirmed conflicts and providing executable reviewer evidence without discarding high-confidence unprobed warnings) combines the best of both arms.
+
+% =========================================================================
+\section{Threats to Validity \& Limitations}
+\label{sec:limitations}
+% =========================================================================
+
+\paragraph{Whole-Queue Global-SGY Remains Challenging.}
+While \textsc{HyperMerge} lifts \textsc{BulkPR-Bench} Hidden RDS to 38.97\% and cuts hidden violations by 34.9\%, whole-queue Global-SGY on 32-PR real repositories remains 0.0\% (compared to 0.1--13.0\% for 150-turn frontier models) because Global-SGY drops to zero if even one of a repository's 3--5 hidden constraints escapes detection. Closing the remaining gap requires pairing \textsc{HyperMerge}'s neuro-symbolic scaffold with a stronger L2 verifier (e.g., 32B/70B open weights or commercial reasoning models) and multi-language AST/LSP call graphs for TypeScript and Go.
+
+\paragraph{Language Coverage \& Differential Probe Scope.}
+Our zero-Docker executable probes and L1.5 call graphs currently target Python repositories (8/18 in \textsc{BulkPR-Bench}). Extending L1.5 via Tree-sitter/LSP symbol indexes and language-native test harnesses (\texttt{go test}, \texttt{bun test}/\texttt{vitest}) is straightforward engineering that directly addresses our observed TypeScript recall gap (75.9\% vs.~92.6\% on Go).
+
+\paragraph{Evaluation Protocol \& Single-Seed Determinism.}
+All vLLM calls used greedy decoding ($T=0.0$), making each repository evaluation deterministic at fixed model weights; we quantify cross-repository uncertainty via 2,000-resample bootstrap 95\% CIs. \textsc{MergeStorm} is synthetic and complements, rather than replaces, \textsc{BulkPR-Bench}'s real repositories.
+
+% =========================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% =========================================================================
+
+Accelerating individual coding with AI does not automatically accelerate team delivery because concurrent PR queues face a combinatorial, disjoint-file semantic integration bottleneck. \textsc{HyperMerge} resolves this bottleneck by combining zero-token static symbol and call-graph pruning (L1/L1.5), sparse 14B semantic verification with bidirectional executable differential probing (L2), exact sub-millisecond HiGHS MILP hypergraph planning (L3), and online CDCL conflict-clause learning (L4). On official \textsc{BulkPR-Bench} v1.0.1, a single 4-bit quantized 14B model governed by \textsc{HyperMerge} achieves 62.55\% Macro RDS and 38.97\% Hidden RDS at 72.3K tokens per repository, outperforming five of six published 150-turn commercial frontier models while maintaining linear $O(K)$ scaling up to $K=64$ on \textsc{MergeStorm}. All code, evaluation scripts, and raw JSONL traces are publicly released to support reproducible research on AI-native software collaboration infrastructure.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

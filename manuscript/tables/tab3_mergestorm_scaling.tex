@@ -1,0 +1,21 @@
+\begin{table*}[t]
+\centering
+\caption{Contamination-free Track~2 (\textsc{MergeStorm} v2) stress test across 20 configurations ($K \in \{4,8,16,32,64\} \times \text{AI Diff-Bloat } B \in \{1\times,3\times,5\times,10\times\}$).}
+\label{tab:mergestorm_main}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Arm & Macro RDS (\%) & 95\% CI & Hidden RDS (\%) & Global-SGY (\%) & Safe / Exact & HV ($\downarrow$) & Probes (c/e) & Mean Tokens \\
+\midrule
+FIFO (Merge-Queue) & 20.71 & [18.7, 22.7] & 0.00 & 0.00 & 0/20 (0) & 124 & -- & 0 \\
+CI-Fixedpoint & 32.14 & [28.6, 36.2] & 0.00 & 0.00 & 0/20 (0) & 124 & -- & 0 \\
+File-Overlap + CDCL & 45.71 & [44.3, 47.1] & 0.00 & 0.00 & 0/20 (0) & 124 & -- & 0 \\
+L1+L3+L4 (Zero-LLM) & 45.71 & [44.3, 47.1] & 0.00 & 0.00 & 0/20 (0) & 124 & -- & 0 \\
+HyperMerge w/o L4 CDCL & 38.21 & [21.8, 56.1] & 30.00 & 20.00 & 17/20 (4) & 4 & 37/94 & 34,516 \\
+\textbf{HyperMerge (L1-L4)} & 70.00 & [61.4, 79.5] & 75.42 & 26.67 & 6/20 (4) & 54 & -- & 33,506 \\
+\textbf{HyperMerge-Full (+Probes)} & 66.61 & [58.6, 75.4] & 63.33 & 24.17 & 6/20 (3) & 47 & 37/118 & 58,596 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}

@@ -1,0 +1,35 @@
+\begin{table*}[t]
+\centering
+\caption{Main evaluation on official \textsc{BulkPR-Bench} v1.0.1 (all 18 real repositories, buffered $K=32$, $B=4$, $T=16$). All \textsc{HyperMerge} arms use a single 4-bit quantized \texttt{Qwen2.5-Coder-14B-Instruct-AWQ} model on one NVIDIA L4 GPU (0 errors across all runs). Published commercial frontier baselines are taken verbatim from Xiong et al.~\cite{xiong2026bulkprbench} (Table~3, 150-turn Claude Code scaffold).}
+\label{tab:bulkpr_main}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrr}
+\toprule
+Method / Model & Macro RDS (\%) & 95\% CI & Hidden RDS (\%) & HV ($\downarrow$) & Pruned (\%) & Probes (c/e) & Tokens / Repo \\
+\midrule
+\multicolumn{8}{l}{\textit{Deterministic Public-CI \& Structural Baselines (0 LLM Tokens)}} \\
+File-Overlap + CDCL & 44.17 & [37.7, 51.4] & 11.27 & 54 & 99.1 & -- & 0 \\
+FIFO (Merge-Queue) & 47.77 & [42.7, 52.8] & 5.39 & 61 & 0.0 & -- & 0 \\
+CI-Fixedpoint & 53.13 & [48.0, 58.9] & 2.94 & 63 & 0.0 & -- & 0 \\
+L1+L3+L4 (Zero-LLM) & 54.30 & [47.7, 61.0] & 2.94 & 62 & 92.2 & -- & 0 \\
+\midrule
+\multicolumn{8}{l}{\textit{Published Commercial Frontier LLMs (Xiong et al.~\cite{xiong2026bulkprbench}, 150-Turn Agent Scaffold)}} \\
+Claude-Opus-4.8 (150-turn) & 66.6 & -- & -- & -- & -- & -- & multi-M$^\dagger$ \\
+GPT-5.4 (150-turn) & 62.0 & -- & -- & -- & -- & -- & multi-M$^\dagger$ \\
+GLM-5.2 (150-turn) & 57.9 & -- & -- & -- & -- & -- & multi-M$^\dagger$ \\
+Kimi-K3 (150-turn) & 49.4 & -- & -- & -- & -- & -- & multi-M$^\dagger$ \\
+Qwen3.7-Max (150-turn) & 47.2 & -- & -- & -- & -- & -- & multi-M$^\dagger$ \\
+DeepSeek-V4-Pro (150-turn) & 40.9 & -- & -- & -- & -- & -- & multi-M$^\dagger$ \\
+\midrule
+\multicolumn{8}{l}{\textit{\textsc{HyperMerge} (Ours, Open-Weights 4-bit \texttt{Qwen2.5-Coder-14B-AWQ}, Single L4 GPU)}} \\
+HyperMerge w/o L4 CDCL (v2.1) & 22.78 & [17.3, 29.5] & 4.66 & 6 & 92.2 & 19/76 & 73,232 \\
+HyperMerge v1 (One-Sided Probes) & 58.88 & [51.0, 66.3] & 18.87 & 48 & 93.9 & 3/31 & 69,385 \\
+HyperMerge v1 (No Probes) & 59.46 & [53.7, 65.6] & 17.65 & 52 & 93.9 & -- & 48,786 \\
+\textbf{HyperMerge-Full v2.1 (+Bi-Probes)} & 61.50 & [54.5, 68.5] & 37.25 & 42 & 92.2 & 18/79 & 89,379 \\
+\textbf{HyperMerge v2.1 (L1--L4 Core)} & 62.55 & [55.2, 69.7] & 38.97 & 41 & 92.2 & -- & 72,323 \\
+\bottomrule
+\multicolumn{8}{l}{\footnotesize $^\dagger$Multi-turn coding-agent scaffolds inspect full repository trees across up to 150 turns; \textsc{HyperMerge} evaluates only sparse L1/L1.5 edges.}
+\end{tabular}%
+}
+\end{table*}

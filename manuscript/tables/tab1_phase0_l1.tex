@@ -1,0 +1,17 @@
+\begin{table*}[t]
+\centering
+\caption{Zero-token Layer-1 static pruning versus gold interaction recall across all 18 \textsc{BulkPR-Bench} repositories (581 PRs, 9{,}088 candidate pairs, 198 multi-PR gold pairs of which 197/198 touch disjoint source files).}
+\label{tab:phase0_l1}
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Static Graph Mode & Kept Pairs & Pruned (\%) & Direct Rec. & Cluster Rec. & Hidden Rec. & CPU (ms) \\
+\midrule
+Text Hunk Overlap Only & 6 & 99.9\% & 0.0\% & 0.0\% & 0.0\% & 133.6 \\
+File Overlap Only & 84 & 99.1\% & 0.5\% & 0.5\% & 0.0\% & 58.0 \\
+L1 Symbolic Core (Diff-Only) & 339 & 96.3\% & 80.8\% & 84.8\% & 55.0\% & 89.5 \\
+\textbf{L1 Symbolic + Pkg/Stem Bridges} & 659 & 92.8\% & 86.4\% & 93.9\% & 71.7\% & 94.0 \\
+L1 Symbolic + Bridges + Same-File & 675 & 92.6\% & 86.4\% & 95.0\% & 71.7\% & 93.8 \\
+\bottomrule
+\end{tabular}
+\end{table*}

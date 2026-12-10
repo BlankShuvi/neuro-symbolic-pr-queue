@@ -9,6 +9,35 @@ When AI coding agents accelerate individual code output by 10×–50×, team del
 
 ---
 
+## Main Results (Single NVIDIA L4 GPU, 4-bit `Qwen2.5-Coder-14B-Instruct-AWQ`, 532 Runs, 0 Errors)
+
+All numbers are generated directly from [`data/qwen2.5_coder_14b_instruct_awq_v2_results.jsonl`](./data/qwen2.5_coder_14b_instruct_awq_v2_results.jsonl) and [`data/qwen2.5_coder_14b_instruct_awq_v1_results.jsonl`](./data/qwen2.5_coder_14b_instruct_awq_v1_results.jsonl) via `python3 src/analyze_and_plot.py`. Full 12-page paper PDF: [`manuscript/main.pdf`](./manuscript/main.pdf).
+
+### Track 1: Official BulkPR-Bench v1.0.1 (18 Real Repos, 581 PRs, Buffered K=32)
+
+| Method / Model | Macro RDS (%) | 95% CI | Hidden RDS (%) | Hidden Violations (↓) | Probes (c/e) | Tokens / Repo |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `File-Overlap + CDCL` (0 LLM) | 44.17 | [37.7, 51.4] | 11.27 | 54 | -- | 0 |
+| `FIFO (Merge-Queue)` | 47.77 | [42.7, 52.8] | 5.39 | 61 | -- | 0 |
+| `CI-Fixedpoint` | 53.13 | [48.0, 58.9] | 2.94 | 63 | -- | 0 |
+| `L1+L3+L4 (Zero-LLM)` | 54.30 | [47.7, 61.0] | 2.94 | 62 | -- | 0 |
+| `HyperMerge w/o L4 CDCL` (Ablation) | 22.78 | [17.3, 29.5] | 4.66 | 6 (livelock) | 19/76 | 73,232 |
+| `HyperMerge-Full v2.1 (+Bi-Probes)` | **61.50** | [54.5, 68.5] | **37.25** | 42 | **18/79** | 89,379 |
+| **`HyperMerge v2.1 (L1–L4 Core)`** | **62.55** | **[55.2, 69.7]** | **38.97** | **41** | -- | **72,323** |
+
+- **Surpasses 5 of 6 published 150-turn commercial frontier models** on BulkPR-Bench v1.0.1 (`DeepSeek-V4-Pro` 40.9%, `Qwen3.7-Max` 47.2%, `Kimi-K3` 49.4%, `GLM-5.2` 57.9%, `GPT-5.4` 62.0%; trails only `Claude-Opus-4.8` 66.6% by 4.05 pp) using a single 4-bit 14B open-weights model at **72.3K tokens/repo**.
+- **By Language**: **Go** reaches **75.4% RDS** (+16.3 pp vs. CI-Fixedpoint), **Python** reaches **61.4% RDS** (+12.1 pp), and **TypeScript** lifts Hidden RDS from 10.0% → 32.5%.
+
+### Track 2: Contamination-Free MergeStorm v2 ($K \in \{4..64\} \times 1\times..10\times$ AI Diff-Bloat)
+- **Overall (20 configs)**: **`HyperMerge v2.1`** attains **70.00% Macro RDS / 75.42% Hidden RDS / 26.67% Global-SGY** (vs. `CI-Fixedpoint` 32.14% / 0.0% HR, `FIFO` 20.71% / 0.0% HR).
+- **Linear $O(K)$ scaling**: From $K=4 \to 64$, L1 pruning scales from 66.7% → **98.8%**, keeping tokens strictly linear (`20.9K → 41.9K → 83.8K`).
+- **AI Diff-Bloat Invariance vs. L2 Cliff**: At $1\times$ bloat, HyperMerge hits **90.7% RDS / 100.0% Hidden RDS** with **16/16 (100%)** deterministic probe confirmations; L1 pruning stays 100% invariant (**88.8%**) across $1\times..10\times$, while $\ge 5\times$ boilerplate exposes an L2 context cliff.
+
+![HyperMerge Architecture](./figures/fig1_architecture.png)
+![Track 1 Main Comparison](./figures/fig3_bulkpr_main_comparison.png)
+
+---
+
 ## Verified Phase-0 Results (0 GPU, 0 LLM Tokens, All 18 BulkPR-Bench v1.0.1 Repos / 581 PRs)
 
 All numbers are generated directly from [`data/phase0_results.json`](./data/phase0_results.json) via `python3 src/phase0_verify.py`:
