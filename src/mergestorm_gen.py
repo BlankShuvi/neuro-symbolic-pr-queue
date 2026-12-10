@@ -19,6 +19,7 @@ Output matches `BulkPR-Bench`'s exact `gold` + `diffs/` schema so official `RDS`
 
 from __future__ import annotations
 
+import difflib
 import json
 import random
 from pathlib import Path
@@ -60,17 +61,18 @@ def _unified_new_file_diff(rel_path: str, content: str) -> str:
     )
 
 
-def _unified_mod_file_diff(rel_path: str, old_lines: list[str], new_lines: list[str], start_line: int, header_sym: str) -> str:
-    body_lines = [f"-{ln}" for ln in old_lines] + [f"+{ln}" for ln in new_lines]
-    return (
-        f"diff --git a/{rel_path} b/{rel_path}\n"
-        f"index 2222222..3333333 100644\n"
-        f"--- a/{rel_path}\n"
-        f"+++ b/{rel_path}\n"
-        f"@@ -{start_line},{len(old_lines)} +{start_line},{len(new_lines)} @@ {header_sym}\n"
-        + "\n".join(body_lines)
-        + "\n"
+def _unified_mod_file_diff(rel_path: str, old_content: str, new_content: str) -> str:
+    """Emit a genuine git-apply-verified unified diff via stdlib difflib."""
+    diff_lines = list(
+        difflib.unified_diff(
+            old_content.splitlines(keepends=True),
+            new_content.splitlines(keepends=True),
+            fromfile=f"a/{rel_path}",
+            tofile=f"b/{rel_path}",
+            n=3,
+        )
     )
+    return f"diff --git a/{rel_path} b/{rel_path}\n" + "".join(diff_lines)
 
 
 def generate_mergestorm_instance(
@@ -99,22 +101,21 @@ def generate_mergestorm_instance(
     n_dups = max(1, queue_size // 16) if queue_size >= 8 else 0
     n_must_hold = max(1, queue_size // 16) if queue_size >= 16 else 0
 
-    # 1. Build base repository `pkg/` with shared core utilities
-    core_lines = ['"""MergeStorm base core module."""', ""]
-    base_funcs: dict[int, tuple[int, str]] = {}
+    # 1. Build base repository `pkg/` with per-motif core modules (zero accidental file-overlap coupling)
+    (snap_dir / "pkg" / "__init__.py").write_text('"""MergeStorm synthetic package."""\n', encoding="utf-8")
+    base_funcs: dict[int, tuple[str, str, str]] = {}
     for i in range(n_hidden_sem):
         fn_name = f"format_record_{i}"
-        start_ln = len(core_lines) + 1
-        core_lines.extend([
-            f"def {fn_name}(text: str, sep: str = '.') -> str:",
-            "    parts = text.split(sep)",
-            "    return parts[0].strip() if len(parts) > 1 else text.strip()",
-            "",
-        ])
-        base_funcs[i] = (start_ln, fn_name)
-
-    (snap_dir / "pkg" / "__init__.py").write_text('"""MergeStorm synthetic package."""\n', encoding="utf-8")
-    (snap_dir / "pkg" / "core.py").write_text("\n".join(core_lines) + "\n", encoding="utf-8")
+        mod_rel = f"pkg/core_{i}.py"
+        base_src = (
+            f'"""MergeStorm base core module {i}."""\n\n'
+            f"def {fn_name}(text: str, sep: str = '.') -> str:\n"
+            f'    """Return the leading segment split strictly on `sep`."""\n'
+            f"    parts = text.split(sep)\n"
+            f"    return parts[0].strip() if len(parts) > 1 else text.strip()\n"
+        )
+        (snap_dir / mod_rel).write_text(base_src, encoding="utf-8")
+        base_funcs[i] = (mod_rel, fn_name, base_src)
 
     # 2. Construct K candidate PRs and exact ground-truth constraints
     pr_idx = 1
@@ -129,26 +130,29 @@ def generate_mergestorm_instance(
         prs.append(pid)
         return pid
 
-    # Motif A: Disjoint-file HIDDEN semantic conflict (PR_a writes core.format_record_i, PR_b calls it)
+    # Motif A: Disjoint-file HIDDEN semantic conflict (PR_a modifies pkg/core_i.py, PR_b calls it)
     for i in range(n_hidden_sem):
         if len(prs) + 2 > queue_size:
             break
         pa, pb = next_pr(), next_pr()
-        start_ln, fn_name = base_funcs[i]
-        diff_a = _unified_mod_file_diff(
-            "pkg/core.py",
-            ["    parts = text.split(sep)"],
-            ["    import re", "    parts = re.split(r'[.!?]', text)"],
-            start_ln + 1,
-            f"def {fn_name}(text: str, sep: str = '.') -> str:",
+        mod_rel, fn_name, base_src = base_funcs[i]
+        new_src = (
+            f'"""MergeStorm base core module {i}."""\n\n'
+            f"import re\n\n"
+            f"def {fn_name}(text: str, sep: str = '.') -> str:\n"
+            f'    """Return the leading segment split on sentence punctuation."""\n'
+            f"    parts = re.split(r'[.!?]', text)\n"
+            f"    return parts[0].strip() if len(parts) > 1 else text.strip()\n"
         )
+        diff_a = _unified_mod_file_diff(mod_rel, base_src, new_src)
         if bloat_factor > 1:
             diff_a += _unified_new_file_diff(f"pkg/_bloat_{pa.lower()}.py", _bloat_block(pa, bloat_factor))
         (diffs_dir / f"{pa}.diff").write_text(diff_a, encoding="utf-8")
 
         consumer_code = (
-            f"from pkg.core import {fn_name}\n\n"
+            f"from pkg.core_{i} import {fn_name}\n\n"
             f"def summarize_banner_{i}(msg: str) -> str:\n"
+            f'    """Summarize up to the first period while preserving exclamation marks."""\n'
             f"    return {fn_name}(msg, sep='.')\n"
             + _bloat_block(pb, bloat_factor)
         )
@@ -223,7 +227,7 @@ def generate_mergestorm_instance(
         pm = next_pr()
         code_bad = (
             f"def compute_discount_{i}(price: float, pct: float) -> float:\n"
-            f"    # BUG: adds discount instead of subtracting\n"
+            f'    """Return the discounted price after subtracting `pct` percent from `price`."""\n'
             f"    return price * (1.0 + pct / 100.0)\n"
             + _bloat_block(pm, bloat_factor)
         )

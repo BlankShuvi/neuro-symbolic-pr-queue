@@ -406,12 +406,31 @@ def _package_export_keys(fp: PRFootprint) -> set[str]:
     return pkgs
 
 
+GENERIC_FILE_STEMS = {
+    "test", "tests", "util", "utils", "helper", "helpers", "common", "base",
+    "core", "index", "init", "main", "types", "type", "model", "models",
+    "config", "error", "errors", "client", "server", "schema", "pkg", "src",
+    "lib", "api", "app", "internal", "cmd",
+}
+
+
+def _domain_file_stems(path_str: str) -> set[str]:
+    stem = Path(path_str).stem.lower()
+    if stem in ("__init__", "index", "mod", "lib"):
+        return set()
+    return {
+        tok for tok in re.split(r"[_\-\.]+", stem)
+        if len(tok) >= 4 and tok not in GENERIC_FILE_STEMS
+    }
+
+
 def build_symbolic_graph(
     footprints: dict[str, PRFootprint],
     *,
     include_same_file_disjoint: bool = False,
     include_string_literals: bool = True,
     include_test_symbol_bridge: bool = True,
+    include_pkg_bridges: bool = True,
     hunk_margin: int = 3,
 ) -> list[CandidateEdge]:
     """
@@ -437,6 +456,9 @@ def build_symbolic_graph(
     max_df = max(3, min(6, int(0.20 * n_prs)))  # suppress ubiquitous symbols touched by >20% of pool
 
     pkg_writes = {pid: _package_export_keys(fp) for pid, fp in footprints.items()}
+    barrel_dirs: dict[str, set[str]] = {}
+    pkg_dirs: dict[str, set[str]] = {}
+    pkg_stems: dict[str, set[tuple[str, str]]] = {}
     for pid, fp in footprints.items():
         all_syms = fp.written_symbols | fp.defined_symbols | fp.read_symbols | fp.test_read_symbols
         for s in all_syms:
@@ -447,6 +469,18 @@ def build_symbolic_graph(
             lit_df[lit] = lit_df.get(lit, 0) + 1
         for pk in pkg_writes[pid]:
             pkg_df[pk] = pkg_df.get(pk, 0) + 1
+        bdirs, pdirs, pstems = set(), set(), set()
+        for f in fp.source_files:
+            pf = Path(f)
+            d = str(pf.parent)
+            pdirs.add(d)
+            if pf.name in ("__init__.py", "index.ts", "index.js", "index.tsx"):
+                bdirs.add(d)
+            for st in _domain_file_stems(f):
+                pstems.add((d, st))
+        barrel_dirs[pid] = bdirs
+        pkg_dirs[pid] = pdirs
+        pkg_stems[pid] = pstems
 
     def filt_sym(ss: Iterable[str]) -> set[str]:
         return {s for s in ss if sym_df.get(s, 0) <= max_df}
@@ -545,6 +579,26 @@ def build_symbolic_graph(
             if lit_ov:
                 signals.append("LITERAL_OVERLAP")
                 evidence["LITERAL_OVERLAP"] = lit_ov[:8]
+
+        # 7b. Package Namespace Barrel Bridge & Same-Package Domain Stem Cohesion (language-agnostic)
+        if include_pkg_bridges:
+            b_ov = sorted((barrel_dirs[a_id] & pkg_dirs[b_id]) | (barrel_dirs[b_id] & pkg_dirs[a_id]))
+            if b_ov:
+                signals.append("PKG_NAMESPACE_BRIDGE")
+                evidence["PKG_NAMESPACE_BRIDGE"] = b_ov[:4]
+
+            stem_ov = sorted({f"{d}/{s}" for d, s in (pkg_stems[a_id] & pkg_stems[b_id])})
+            if not stem_ov:
+                for da, sa in pkg_stems[a_id]:
+                    for db, sb in pkg_stems[b_id]:
+                        if da == db and (sa.startswith(sb) or sb.startswith(sa)) and min(len(sa), len(sb)) >= 5:
+                            stem_ov.append(f"{da}/{min(sa, sb, key=len)}*")
+                            break
+                    if stem_ov:
+                        break
+            if stem_ov:
+                signals.append("SAME_PKG_STEM")
+                evidence["SAME_PKG_STEM"] = stem_ov[:4]
 
         # 8. Optional soft signal: same source file even with disjoint hunks/symbols
         if include_same_file_disjoint and shared_src and not overlap_files:

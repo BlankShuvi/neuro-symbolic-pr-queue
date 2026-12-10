@@ -124,6 +124,7 @@ def run_exp_0a_l1_pruning(pools: list[tuple[str, Path, dict[str, Any]]]) -> dict
         "text_hunk_only": "text_hunk_only",
         "file_overlap_only": "file_overlap_only",
         "l1_symbolic_core": "l1_symbolic_core",
+        "l1_symbolic_pkg_bridges": "l1_symbolic_pkg_bridges",
         "l1_symbolic_plus_file": "l1_symbolic_plus_file",
     }
 
@@ -175,12 +176,29 @@ def run_exp_0a_l1_pruning(pools: list[tuple[str, Path, dict[str, Any]]]) -> dict
                 all_edges = []
             elif mode_name == "l1_symbolic_core":
                 all_edges = build_symbolic_graph(
-                    fps, include_same_file_disjoint=False, include_string_literals=True, include_test_symbol_bridge=True
+                    fps,
+                    include_same_file_disjoint=False,
+                    include_string_literals=True,
+                    include_test_symbol_bridge=True,
+                    include_pkg_bridges=False,
+                )
+                edge_pairs = {tuple(sorted((e.pr_a, e.pr_b))) for e in all_edges}
+            elif mode_name == "l1_symbolic_pkg_bridges":
+                all_edges = build_symbolic_graph(
+                    fps,
+                    include_same_file_disjoint=False,
+                    include_string_literals=True,
+                    include_test_symbol_bridge=True,
+                    include_pkg_bridges=True,
                 )
                 edge_pairs = {tuple(sorted((e.pr_a, e.pr_b))) for e in all_edges}
             else:
                 all_edges = build_symbolic_graph(
-                    fps, include_same_file_disjoint=True, include_string_literals=True, include_test_symbol_bridge=True
+                    fps,
+                    include_same_file_disjoint=True,
+                    include_string_literals=True,
+                    include_test_symbol_bridge=True,
+                    include_pkg_bridges=True,
                 )
                 edge_pairs = {tuple(sorted((e.pr_a, e.pr_b))) for e in all_edges}
             runtime_ms_total += (time.perf_counter() - t0) * 1000.0

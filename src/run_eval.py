@@ -216,7 +216,7 @@ def evaluate_instance(
             probes_confirmed = l2.probes_confirmed_conflicts
 
         pred_constraints = _remove_dep_cycles(pred_constraints)
-        use_cdcl = arm not in ("hypermerge_no_cdcl", "file_overlap")
+        use_cdcl = arm != "hypermerge_no_cdcl"
         learner = CDCLClauseLearner()
 
         def policy(ctx: dict[str, Any]) -> dict[str, Any]:
@@ -317,7 +317,7 @@ def load_track_instances(track: str, dry_run: bool, seed: int) -> list[dict[str,
                 "meta": {"language_adapter": raw_pools[rid].get("language_adapter")},
             })
     elif track == "mergestorm":
-        ms_root = PAPER_DIR / "data" / "sandboxes" / "mergestorm"
+        ms_root = PAPER_DIR / "data" / "sandboxes" / "mergestorm_v2"
         configs = (
             [(8, 1), (16, 1), (16, 3), (32, 1), (32, 5)]
             if dry_run

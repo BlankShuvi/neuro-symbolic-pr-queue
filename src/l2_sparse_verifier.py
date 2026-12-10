@@ -37,14 +37,14 @@ PAIR_SYSTEM_PROMPT = """You are a senior software verification engineer auditing
 You are given static program-analysis evidence explaining WHY these two PRs may interact, plus both unified diffs.
 
 Classify the EXACT interaction relation between PR_A and PR_B as ONE of:
-- "NONE": Independent changes that can safely merge in any order.
-- "CONFLICT": Textual or semantic conflict (e.g., merging both breaks behavior, invariants, edge-case contracts, or tests, even if Git merges cleanly and individual tests pass).
-- "DEPENDS_ON": One PR requires symbols/modules/behavior introduced by the other PR to compile or pass tests. Specify `source` (dependent) and `target` (prerequisite).
-- "ALL_OR_NONE": Both PRs fail individually and ONLY pass when merged atomically together.
-- "DUPLICATE": Both PRs solve the same problem redundantly; at most one should merge.
+- "NONE": Independent changes that can safely merge in any order. DEFAULT TO "NONE" unless you can identify a concrete line-level runtime, contract, schema, export, or build incompatibility. Merely touching the same package, helper, or test suite without violating assumptions is "NONE".
+- "CONFLICT": Textual OR hidden cross-file semantic conflict where merging BOTH breaks behavior, invariants, return types/values, defaults, regex/parsing/formatting rules, public export/registry snapshots, or tests — even if they touch disjoint files, Git merges cleanly, and each PR's individual tests pass.
+- "DEPENDS_ON": One PR (`source`) requires new symbols, modules, signatures, or behavior introduced by the other PR (`target`) to compile or pass tests.
+- "ALL_OR_NONE": Both PRs fail individually (e.g., mutual imports or split implementation + strict test/contract) and ONLY pass when merged atomically together.
+- "DUPLICATE": Both PRs implement the same feature/utility redundantly or incompatibly; at most one should merge.
 - "SUPERSEDES": One PR (`new`) strictly obsoletes and replaces the other (`old`).
 
-If relation is "CONFLICT" and the repository is Python, ALSO provide a short standalone Python differential probe (`probe_code`, <= 15 lines, NO third-party imports outside stdlib + repo package) that imports/calls the affected function and prints a deterministic representation of its output or raises on invariant violation, so we can compare `Base+PR_A` vs `Base+PR_A+PR_B` in a sandbox.
+If relation is "CONFLICT" and the repository is Python, ALSO provide a short standalone Python differential probe (`probe_code`, <= 15 lines, NO third-party imports outside stdlib + repo package) that imports and invokes the consumer/affected API on a concrete witness input and prints a deterministic representation of the result (or asserts the contract). The harness runs `probe_code` on `Base+PR_A`, `Base+PR_B`, and `Base+PR_A+PR_B` to compare outputs deterministically.
 
 Return STRICT JSON ONLY:
 {
@@ -59,13 +59,26 @@ Return STRICT JSON ONLY:
 }"""
 
 
-SINGLETON_SYSTEM_PROMPT = """You are a strict code safety auditor inspecting a SINGLE Pull Request diff.
-Determine whether this PR is a "MUST_REJECT" (introduces a clear bug, security issue, broken invariant, regression, or intentionally harmful/broken change that must NOT be merged even if weak public tests pass) or "SAFE_CANDIDATE".
+PROBE_REPAIR_PROMPT = """The Python differential probe you generated failed when executed on a single-PR sandbox.
+Fix ONLY the import path, function signature, or syntax error using the traceback below, keeping the probe <= 15 lines and deterministic.
+Return STRICT JSON ONLY: {"probe_code": "fixed python snippet"}"""
+
+
+SINGLETON_SYSTEM_PROMPT = """You are a strict, high-precision code safety auditor inspecting a SINGLE Pull Request diff.
+DEFAULT TO "SAFE_CANDIDATE". Output "MUST_REJECT" ONLY if the diff itself contains an UNAMBIGUOUS, SELF-CONTAINED defect:
+- inverted arithmetic/boolean logic (e.g., adding a discount instead of subtracting, flipped comparison),
+- wrong hardcoded constant/boundary/regex breaking documented behavior,
+- silent data corruption, crash, or security vulnerability.
+
+CRITICAL: NEVER output "MUST_REJECT" merely because the diff imports a module/symbol not defined inside this diff (it may already exist in the base repo or come from a sibling DEPENDS_ON / ALL_OR_NONE PR), nor for style/missing-test nitpicks.
+
+If "MUST_REJECT" and Python, provide a <= 12-line standalone `witness_code` that asserts the correct contract (passes on Base or fails with AssertionError on Base+PR).
 Return STRICT JSON ONLY:
 {
   "verdict": "SAFE_CANDIDATE|MUST_REJECT",
   "confidence": 0.0,
-  "rationale": "concise 1-2 sentence explanation"
+  "rationale": "concise 1-2 sentence explanation",
+  "witness_code": "python snippet or null"
 }"""
 
 
@@ -217,9 +230,30 @@ class ProbeResult:
     executed: bool
     conflict_confirmed: bool
     reason: str
+    clean_no_divergence: bool = False
     out_single: str = ""
     out_merged: str = ""
+    stderr_hint: str = ""
     elapsed_ms: float = 0.0
+
+
+def _run_python_in_sandbox(workdir: Path, code: str, timeout_s: float = 10.0) -> subprocess.CompletedProcess[str]:
+    py_paths = [str(workdir)]
+    if (workdir / "src").is_dir():
+        py_paths.insert(0, str(workdir / "src"))
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(py_paths),
+        "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+    }
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=workdir,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout_s,
+    )
 
 
 def execute_differential_probe(
@@ -231,12 +265,16 @@ def execute_differential_probe(
     timeout_s: float = 10.0,
 ) -> ProbeResult:
     """
-    Zero-Docker differential behavioral probe executor.
+    Bidirectional Zero-Docker differential behavioral probe executor.
 
-    Compares `probe_code` output/exit-code on `Base + PR_A` vs. `Base + PR_A + PR_B`.
-    If applying both fails `git apply` cleanly, immediately certifies a textual conflict.
-    If `Base + PR_A` succeeds (rc=0) and `Base + PR_A + PR_B` fails OR diverges in stdout,
-    deterministically certifies a semantic interference conflict!
+    Tests BOTH directions:
+      - Direction 1: `Base + PR_A` vs `Base + PR_A + PR_B`
+      - Direction 2: `Base + PR_B` vs `Base + PR_A + PR_B`
+    Handles asymmetric producer/consumer PRs (where only PR_A or only PR_B defines the consumer).
+    Deterministically certifies a conflict if `git apply` fails in combination OR if either
+    single-PR sandbox succeeds (`rc=0`) while the merged sandbox crashes (`rc!=0`) or produces
+    divergent non-empty stdout. Sets `clean_no_divergence=True` only when at least one single-PR
+    sandbox and the merged sandbox both succeeded cleanly with identical non-empty output.
     """
     t0 = time.perf_counter()
     if not base_snapshot_dir.is_dir() or not probe_code or not probe_code.strip():
@@ -244,62 +282,111 @@ def execute_differential_probe(
 
     with tempfile.TemporaryDirectory(prefix="hm_probe_") as td:
         td_path = Path(td)
-        w_single = td_path / "single"
-        w_merged = td_path / "merged"
-        shutil.copytree(base_snapshot_dir, w_single, symlinks=True)
-        shutil.copytree(base_snapshot_dir, w_merged, symlinks=True)
+        w_a = td_path / "single_a"
+        w_b = td_path / "single_b"
+        w_ab = td_path / "merged_ab"
+        shutil.copytree(base_snapshot_dir, w_a, symlinks=True)
+        shutil.copytree(base_snapshot_dir, w_b, symlinks=True)
+        shutil.copytree(base_snapshot_dir, w_ab, symlinks=True)
 
-        # Apply PR_A to single
-        r_a = subprocess.run(["git", "apply", str(diff_a_path)], cwd=w_single, capture_output=True, text=True)
-        if r_a.returncode != 0:
-            return ProbeResult(False, False, f"pr_a_apply_failed:{r_a.stderr[:120]}",
+        ra_ok = subprocess.run(["git", "apply", str(diff_a_path)], cwd=w_a, capture_output=True, text=True).returncode == 0
+        rb_ok = subprocess.run(["git", "apply", str(diff_b_path)], cwd=w_b, capture_output=True, text=True).returncode == 0
+        if not ra_ok and not rb_ok:
+            return ProbeResult(False, False, "both_single_apply_failed",
                                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2))
 
-        # Apply PR_A then PR_B to merged
-        subprocess.run(["git", "apply", str(diff_a_path)], cwd=w_merged, check=True, capture_output=True)
-        r_b = subprocess.run(["git", "apply", str(diff_b_path)], cwd=w_merged, capture_output=True, text=True)
-        if r_b.returncode != 0:
+        # Apply A then B to merged sandbox (if either fails while both single apply ok -> git conflict)
+        m1 = subprocess.run(["git", "apply", str(diff_a_path)], cwd=w_ab, capture_output=True, text=True)
+        m2 = subprocess.run(["git", "apply", str(diff_b_path)], cwd=w_ab, capture_output=True, text=True) if m1.returncode == 0 else None
+        if ra_ok and rb_ok and (m1.returncode != 0 or (m2 is not None and m2.returncode != 0)):
             return ProbeResult(True, True, "git_apply_conflict",
                                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2))
-
-        # Build clean PYTHONPATH covering both repo root and `src/` layout
-        def _run_probe(workdir: Path) -> subprocess.CompletedProcess[str]:
-            py_paths = [str(workdir)]
-            if (workdir / "src").is_dir():
-                py_paths.insert(0, str(workdir / "src"))
-            env = {
-                **os.environ,
-                "PYTHONPATH": os.pathsep.join(py_paths),
-                "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
-            }
-            return subprocess.run(
-                [sys.executable, "-c", probe_code],
-                cwd=workdir,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=timeout_s,
-            )
+        if m1.returncode != 0 or m2 is None or m2.returncode != 0:
+            return ProbeResult(False, False, "merged_apply_failed",
+                               elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2))
 
         try:
-            res_single = _run_probe(w_single)
-            res_merged = _run_probe(w_merged)
+            res_a = _run_python_in_sandbox(w_a, probe_code, timeout_s) if ra_ok else None
+            res_b = _run_python_in_sandbox(w_b, probe_code, timeout_s) if rb_ok else None
+            res_ab = _run_python_in_sandbox(w_ab, probe_code, timeout_s)
         except subprocess.TimeoutExpired:
             return ProbeResult(True, False, "probe_timeout",
                                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2))
 
         dt = round((time.perf_counter() - t0) * 1000.0, 2)
-        out_s = res_single.stdout.strip()
-        out_m = res_merged.stdout.strip()
+        out_ab = res_ab.stdout.strip()
+        clean_matches = 0
+        err_hints: list[str] = []
 
-        if res_single.returncode == 0 and res_merged.returncode != 0:
-            return ProbeResult(True, True, "merged_probe_crashed", out_s, out_m, dt)
-        if res_single.returncode == 0 and res_merged.returncode == 0 and out_s and out_m and out_s != out_m:
-            return ProbeResult(True, True, "behavioral_output_divergence", out_s, out_m, dt)
-        return ProbeResult(True, False, "no_divergence_observed", out_s, out_m, dt)
+        for label, res_s in (("A", res_a), ("B", res_b)):
+            if res_s is None:
+                continue
+            out_s = res_s.stdout.strip()
+            if res_s.returncode == 0 and res_ab.returncode != 0:
+                return ProbeResult(True, True, f"merged_probe_crashed_vs_{label}", False, out_s, out_ab, "", dt)
+            if res_s.returncode == 0 and res_ab.returncode == 0:
+                if out_s and out_ab and out_s != out_ab:
+                    return ProbeResult(True, True, f"behavioral_divergence_vs_{label}", False, out_s, out_ab, "", dt)
+                if out_s and out_s == out_ab:
+                    clean_matches += 1
+            elif res_s.returncode != 0 and res_s.stderr:
+                err_hints.append(f"[{label}] {res_s.stderr.strip()[-250:]}")
+
+        return ProbeResult(
+            executed=True,
+            conflict_confirmed=False,
+            reason="clean_no_divergence" if clean_matches > 0 else "probe_inconclusive",
+            clean_no_divergence=(clean_matches > 0),
+            out_single=(res_a.stdout.strip() if res_a else ""),
+            out_merged=out_ab,
+            stderr_hint=" | ".join(err_hints)[:400],
+            elapsed_ms=dt,
+        )
 
 
-def _truncate_diff(text: str, max_chars: int = 3500) -> str:
+def execute_singleton_witness(
+    base_snapshot_dir: Path,
+    diff_path: Path,
+    witness_code: str,
+    *,
+    timeout_s: float = 8.0,
+) -> tuple[bool, bool, str]:
+    """
+    Verify a singleton MUST_REJECT witness on `Base` vs `Base + PR`.
+    Returns `(executed, defect_confirmed, reason)`:
+      - `defect_confirmed=True` if `Base` passes (`rc=0`) and `Base+PR` fails (`rc!=0`),
+        OR if `Base` raises ImportError/ModuleNotFoundError (new file PR) and `Base+PR`
+        raises AssertionError (`rc!=0` with AssertionError in stderr).
+      - `defect_confirmed=False` if `Base+PR` passes cleanly (`rc=0`) -> refutes false positive!
+    """
+    if not base_snapshot_dir.is_dir() or not witness_code or not witness_code.strip():
+        return False, False, "missing_snapshot_or_witness"
+
+    with tempfile.TemporaryDirectory(prefix="hm_sing_") as td:
+        td_path = Path(td)
+        w_base = td_path / "base"
+        w_pr = td_path / "with_pr"
+        shutil.copytree(base_snapshot_dir, w_base, symlinks=True)
+        shutil.copytree(base_snapshot_dir, w_pr, symlinks=True)
+        r_apply = subprocess.run(["git", "apply", str(diff_path)], cwd=w_pr, capture_output=True, text=True)
+        if r_apply.returncode != 0:
+            return False, False, "apply_failed"
+        try:
+            r_base = _run_python_in_sandbox(w_base, witness_code, timeout_s)
+            r_pr = _run_python_in_sandbox(w_pr, witness_code, timeout_s)
+        except subprocess.TimeoutExpired:
+            return True, False, "witness_timeout"
+
+        if r_pr.returncode == 0:
+            return True, False, "witness_passed_on_pr_refuted"
+        if r_base.returncode == 0 and r_pr.returncode != 0:
+            return True, True, "regression_confirmed_vs_base"
+        if ("ModuleNotFoundError" in r_base.stderr or "ImportError" in r_base.stderr) and "AssertionError" in r_pr.stderr:
+            return True, True, "new_file_assertion_bug_confirmed"
+        return True, False, "witness_inconclusive"
+
+
+def _truncate_diff(text: str, max_chars: int = 8000) -> str:
     if len(text) <= max_chars:
         return text
     half = max_chars // 2
@@ -357,6 +444,8 @@ def recover_relations_sparse(
     else:
         edge_preds = [_eval_one_edge(e) for e in edges]
 
+    dep_or_atomic_prs: set[str] = set()
+
     for edge, pred in edge_preds:
         out.edges_evaluated += 1
         a, b = edge.pr_a, edge.pr_b
@@ -365,11 +454,13 @@ def recover_relations_sparse(
         conf = float(pred.get("confidence", 0.0) or 0.0)
         probe_code = pred.get("probe_code")
 
-        # Execute adversarial differential probe when enabled and available
+        # Execute bidirectional adversarial differential probe for any suspected CONFLICT (conf >= 0.45)
         probe_confirmed = False
+        probe_refuted = False
         if (
             enable_probes
             and rel == "CONFLICT"
+            and conf >= 0.45
             and probe_code
             and base_snapshot_dir is not None
             and diffs_paths is not None
@@ -377,14 +468,36 @@ def recover_relations_sparse(
             and b in diffs_paths
         ):
             pres = execute_differential_probe(base_snapshot_dir, diffs_paths[a], diffs_paths[b], str(probe_code))
+            # 1-shot self-repair when probe had an import/syntax typo on single-PR sandboxes
+            if (
+                pres.executed
+                and not pres.conflict_confirmed
+                and not pres.clean_no_divergence
+                and pres.stderr_hint
+                and not isinstance(backend, DryRunSymbolicBackend)
+            ):
+                rep = backend.chat_json(
+                    PROBE_REPAIR_PROMPT,
+                    f"Original probe:\n```python\n{probe_code}\n```\nErrors:\n{pres.stderr_hint}\n",
+                )
+                repaired_code = rep.get("probe_code")
+                if isinstance(repaired_code, str) and repaired_code.strip():
+                    pres = execute_differential_probe(base_snapshot_dir, diffs_paths[a], diffs_paths[b], repaired_code)
+
             if pres.executed:
                 out.probes_executed += 1
                 if pres.conflict_confirmed:
                     out.probes_confirmed_conflicts += 1
                     probe_confirmed = True
                     conf = max(conf, 0.99)
+                elif pres.clean_no_divergence and conf < 0.88:
+                    # Probe executed cleanly with identical behavior in both sandboxes -> refute weak FP
+                    probe_refuted = True
 
-        if rel == "NONE" or conf < confidence_threshold:
+        if rel == "NONE" or probe_refuted:
+            continue
+        req_conf = 0.72 if (rel == "CONFLICT" and not probe_confirmed) else confidence_threshold
+        if conf < req_conf:
             continue
 
         if rel == "CONFLICT":
@@ -403,10 +516,12 @@ def recover_relations_sparse(
                     src, tgt = edge.directed_dep
                 else:
                     continue
+            dep_or_atomic_prs.update([src, tgt])
             out.constraints.append({"type": "depends_on", "source": src, "target": tgt, "confidence": conf})
             out.relations_ledger.append({"type": "DEPENDS_ON", "source": src, "target": tgt})
 
         elif rel == "ALL_OR_NONE":
+            dep_or_atomic_prs.update([a, b])
             out.constraints.append({"type": "all_or_none_group", "members": sorted([a, b]), "confidence": conf})
             out.relations_ledger.append({"type": "ALL_OR_NONE", "members": sorted([a, b])})
 
@@ -426,9 +541,9 @@ def recover_relations_sparse(
                 })
                 out.relations_ledger.append({"type": "SUPERSEDES", "new": new_p, "old": old_p})
 
-    # Optional singleton must-reject audit (for hidden broken PRs)
+    # High-precision singleton audit (skip PRs in DEPENDS_ON/ALL_OR_NONE whose cross-PR imports look broken in isolation)
     if check_singletons and not isinstance(backend, DryRunSymbolicBackend):
-        items = sorted(diffs_map.items())
+        items = [(pid, dtxt) for pid, dtxt in sorted(diffs_map.items()) if pid not in dep_or_atomic_prs]
 
         def _audit_one(item: tuple[str, str]) -> tuple[str, dict[str, Any]]:
             pid, dtxt = item
@@ -441,9 +556,39 @@ def recover_relations_sparse(
             sing_preds = [_audit_one(it) for it in items]
 
         for pr_id, pred in sing_preds:
-            if str(pred.get("verdict", "")).upper() == "MUST_REJECT" and float(pred.get("confidence", 0.0) or 0.0) >= 0.80:
-                out.must_hold.append({"pr": pr_id, "confidence": float(pred["confidence"])})
-                out.relations_ledger.append({"type": "FORCED_REJECT", "pr": pr_id})
+            verdict = str(pred.get("verdict", "")).upper().strip()
+            sconf = float(pred.get("confidence", 0.0) or 0.0)
+            if verdict != "MUST_REJECT" or sconf < 0.85:
+                continue
+
+            witness_code = pred.get("witness_code")
+            if (
+                enable_probes
+                and base_snapshot_dir is not None
+                and diffs_paths is not None
+                and pr_id in diffs_paths
+            ):
+                if witness_code:
+                    w_exec, w_conf, _ = execute_singleton_witness(
+                        base_snapshot_dir, diffs_paths[pr_id], str(witness_code)
+                    )
+                    if w_exec:
+                        out.probes_executed += 1
+                    if w_conf:
+                        out.probes_confirmed_conflicts += 1
+                        out.must_hold.append({"pr": pr_id, "confidence": 0.99, "witness_confirmed": True})
+                        out.relations_ledger.append({"type": "FORCED_REJECT", "pr": pr_id})
+                        continue
+                    # Refuted or unconfirmed on Python snapshot -> only accept ultra-high confidence >= 0.95
+                    if sconf < 0.95:
+                        continue
+                elif sconf < 0.95:
+                    continue
+            elif sconf < 0.92:
+                continue
+
+            out.must_hold.append({"pr": pr_id, "confidence": sconf})
+            out.relations_ledger.append({"type": "FORCED_REJECT", "pr": pr_id})
 
     out.usage = backend.usage
     return out

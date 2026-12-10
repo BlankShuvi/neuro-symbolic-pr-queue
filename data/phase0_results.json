@@ -1,6 +1,6 @@
 {
   "benchmark": "BulkPR-Bench v1.0.1 (18 repos, 581 PRs)",
-  "timestamp": 1796891874,
+  "timestamp": 1796897116,
   "exp_0a_l1_pruning": {
     "modes": {
       "text_hunk_only": {
@@ -18,7 +18,7 @@
         "disjoint_hidden_direct_recall_pct": 0.0,
         "max_cluster_size_across_18_repos": 2,
         "median_max_cluster_size": 1,
-        "total_cpu_ms_18_repos": 91.75,
+        "total_cpu_ms_18_repos": 133.64,
         "by_language": {
           "Go": {
             "pruning_rate_pct": 99.92,
@@ -72,7 +72,7 @@
         "disjoint_hidden_direct_recall_pct": 0.0,
         "max_cluster_size_across_18_repos": 4,
         "median_max_cluster_size": 2,
-        "total_cpu_ms_18_repos": 73.97,
+        "total_cpu_ms_18_repos": 57.98,
         "by_language": {
           "Go": {
             "pruning_rate_pct": 99.35,
@@ -126,7 +126,7 @@
         "disjoint_hidden_direct_recall_pct": 55.0,
         "max_cluster_size_across_18_repos": 21,
         "median_max_cluster_size": 6,
-        "total_cpu_ms_18_repos": 99.86,
+        "total_cpu_ms_18_repos": 89.49,
         "by_language": {
           "Go": {
             "pruning_rate_pct": 96.7,
@@ -165,39 +165,39 @@
           }
         }
       },
-      "l1_symbolic_plus_file": {
+      "l1_symbolic_pkg_bridges": {
         "total_possible_pairs": 9088,
-        "total_kept_pairs": 389,
-        "pruning_rate_pct": 95.72,
+        "total_kept_pairs": 659,
+        "pruning_rate_pct": 92.75,
         "gold_pairs_total": 198,
-        "direct_edge_recall_pct": 81.31,
-        "cluster_recall_pct": 86.36,
+        "direct_edge_recall_pct": 86.36,
+        "cluster_recall_pct": 93.94,
         "hidden_pairs_total": 60,
-        "hidden_direct_recall_pct": 55.0,
-        "hidden_cluster_recall_pct": 65.0,
-        "disjoint_file_direct_recall_pct": 81.22,
-        "disjoint_file_cluster_recall_pct": 86.29,
-        "disjoint_hidden_direct_recall_pct": 55.0,
-        "max_cluster_size_across_18_repos": 21,
-        "median_max_cluster_size": 11,
-        "total_cpu_ms_18_repos": 94.21,
+        "hidden_direct_recall_pct": 71.67,
+        "hidden_cluster_recall_pct": 90.0,
+        "disjoint_file_direct_recall_pct": 86.29,
+        "disjoint_file_cluster_recall_pct": 93.91,
+        "disjoint_hidden_direct_recall_pct": 71.67,
+        "max_cluster_size_across_18_repos": 31,
+        "median_max_cluster_size": 16,
+        "total_cpu_ms_18_repos": 94.0,
         "by_language": {
           "Go": {
-            "pruning_rate_pct": 96.32,
-            "direct_recall_pct": 88.89,
-            "cluster_recall_pct": 92.59,
+            "pruning_rate_pct": 95.02,
+            "direct_recall_pct": 96.3,
+            "cluster_recall_pct": 100.0,
             "gold_pairs": 54
           },
           "Python": {
-            "pruning_rate_pct": 95.2,
-            "direct_recall_pct": 82.56,
-            "cluster_recall_pct": 88.37,
+            "pruning_rate_pct": 91.77,
+            "direct_recall_pct": 87.21,
+            "cluster_recall_pct": 94.19,
             "gold_pairs": 86
           },
           "TypeScript": {
-            "pruning_rate_pct": 95.93,
-            "direct_recall_pct": 72.41,
-            "cluster_recall_pct": 77.59,
+            "pruning_rate_pct": 91.94,
+            "direct_recall_pct": 75.86,
+            "cluster_recall_pct": 87.93,
             "gold_pairs": 58
           }
         },
@@ -214,8 +214,62 @@
           },
           "forbidden_set": {
             "gold_pairs": 101,
-            "direct_recall_pct": 68.32,
-            "cluster_recall_pct": 77.23
+            "direct_recall_pct": 78.22,
+            "cluster_recall_pct": 92.08
+          }
+        }
+      },
+      "l1_symbolic_plus_file": {
+        "total_possible_pairs": 9088,
+        "total_kept_pairs": 675,
+        "pruning_rate_pct": 92.57,
+        "gold_pairs_total": 198,
+        "direct_edge_recall_pct": 86.36,
+        "cluster_recall_pct": 94.95,
+        "hidden_pairs_total": 60,
+        "hidden_direct_recall_pct": 71.67,
+        "hidden_cluster_recall_pct": 93.33,
+        "disjoint_file_direct_recall_pct": 86.29,
+        "disjoint_file_cluster_recall_pct": 94.92,
+        "disjoint_hidden_direct_recall_pct": 71.67,
+        "max_cluster_size_across_18_repos": 31,
+        "median_max_cluster_size": 16,
+        "total_cpu_ms_18_repos": 93.76,
+        "by_language": {
+          "Go": {
+            "pruning_rate_pct": 95.02,
+            "direct_recall_pct": 96.3,
+            "cluster_recall_pct": 100.0,
+            "gold_pairs": 54
+          },
+          "Python": {
+            "pruning_rate_pct": 91.4,
+            "direct_recall_pct": 87.21,
+            "cluster_recall_pct": 94.19,
+            "gold_pairs": 86
+          },
+          "TypeScript": {
+            "pruning_rate_pct": 91.9,
+            "direct_recall_pct": 75.86,
+            "cluster_recall_pct": 91.38,
+            "gold_pairs": 58
+          }
+        },
+        "by_relation_type": {
+          "all_or_none_group": {
+            "gold_pairs": 16,
+            "direct_recall_pct": 81.25,
+            "cluster_recall_pct": 87.5
+          },
+          "depends_on": {
+            "gold_pairs": 81,
+            "direct_recall_pct": 97.53,
+            "cluster_recall_pct": 97.53
+          },
+          "forbidden_set": {
+            "gold_pairs": 101,
+            "direct_recall_pct": 78.22,
+            "cluster_recall_pct": 94.06
           }
         }
       }
@@ -735,31 +789,31 @@
   },
   "exp_0b_l3_milp": {
     "offline_exact_matches": "18/18",
-    "total_solve_ms_18_repos": 5.83,
-    "mean_solve_ms_per_repo": 0.32,
+    "total_solve_ms_18_repos": 13.31,
+    "mean_solve_ms_per_repo": 0.74,
     "rolling_k32_gold_milp_rds_pct": 100.0,
     "rolling_k32_gold_milp_sgy_pct": 100.0,
     "rolling_k32_exact_completion": "18/18",
     "scaling_benchmark_ms": [
       {
         "queue_size_K": 32,
-        "mean_solve_ms": 0.26,
-        "max_solve_ms": 0.28
+        "mean_solve_ms": 0.34,
+        "max_solve_ms": 0.48
       },
       {
         "queue_size_K": 64,
-        "mean_solve_ms": 0.35,
-        "max_solve_ms": 0.45
+        "mean_solve_ms": 0.32,
+        "max_solve_ms": 0.37
       },
       {
         "queue_size_K": 128,
-        "mean_solve_ms": 0.91,
-        "max_solve_ms": 4.47
+        "mean_solve_ms": 0.94,
+        "max_solve_ms": 5.15
       },
       {
         "queue_size_K": 256,
-        "mean_solve_ms": 0.81,
-        "max_solve_ms": 0.88
+        "mean_solve_ms": 0.78,
+        "max_solve_ms": 0.9
       }
     ],
     "per_repo": [
@@ -771,7 +825,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 1.081
+        "solve_time_ms": 7.581
       },
       {
         "repo": "attrs",
@@ -781,7 +835,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.395
+        "solve_time_ms": 0.425
       },
       {
         "repo": "chi",
@@ -791,7 +845,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.323
+        "solve_time_ms": 0.345
       },
       {
         "repo": "click",
@@ -801,7 +855,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.296
+        "solve_time_ms": 0.304
       },
       {
         "repo": "eino",
@@ -811,7 +865,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.285
+        "solve_time_ms": 0.286
       },
       {
         "repo": "gin",
@@ -831,7 +885,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.282
+        "solve_time_ms": 0.265
       },
       {
         "repo": "networkx",
@@ -841,7 +895,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.271
+        "solve_time_ms": 0.247
       },
       {
         "repo": "openai-agents-python",
@@ -851,7 +905,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.261
+        "solve_time_ms": 0.248
       },
       {
         "repo": "openclaw",
@@ -861,7 +915,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.269
+        "solve_time_ms": 0.255
       },
       {
         "repo": "opencode",
@@ -871,7 +925,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.253
+        "solve_time_ms": 0.248
       },
       {
         "repo": "packaging",
@@ -881,7 +935,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.265
+        "solve_time_ms": 0.255
       },
       {
         "repo": "python-sdk",
@@ -891,7 +945,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.259
+        "solve_time_ms": 0.253
       },
       {
         "repo": "rich",
@@ -901,7 +955,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.262
+        "solve_time_ms": 0.379
       },
       {
         "repo": "sqlc",
@@ -911,7 +965,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.261
+        "solve_time_ms": 0.428
       },
       {
         "repo": "vercel-ai",
@@ -921,7 +975,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.257
+        "solve_time_ms": 0.361
       },
       {
         "repo": "yaml",
@@ -931,7 +985,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.265
+        "solve_time_ms": 0.671
       },
       {
         "repo": "zod",
@@ -941,7 +995,7 @@
         "rolling_k32_rds": 100.0,
         "rolling_k32_sgy": 100.0,
         "rolling_k32_exact": 1,
-        "solve_time_ms": 0.264
+        "solve_time_ms": 0.481
       }
     ]
   },
