@@ -183,6 +183,7 @@ def build_repo_aware_symbolic_graph(
     base_edges = build_symbolic_graph(
         footprints,
         include_same_file_disjoint=include_same_file_disjoint,
+        include_pkg_bridges=False,
     )
     edge_map: dict[tuple[str, str], CandidateEdge] = {
         tuple(sorted((e.pr_a, e.pr_b))): e for e in base_edges

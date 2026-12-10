@@ -34,17 +34,20 @@ from l1_symbolic_graph import CandidateEdge
 
 
 PAIR_SYSTEM_PROMPT = """You are a senior software verification engineer auditing two concurrently open Pull Requests (PR_A and PR_B) against the same repository base commit.
-You are given static program-analysis evidence explaining WHY these two PRs may interact, plus both unified diffs.
+Static program analysis has ALREADY filtered out ~93% of unrelated PR pairs and selected (PR_A, PR_B) because they share symbols, call-graph paths, package exports, or same-package modules.
 
-Classify the EXACT interaction relation between PR_A and PR_B as ONE of:
-- "NONE": Independent changes that can safely merge in any order. DEFAULT TO "NONE" unless you can identify a concrete line-level runtime, contract, schema, export, or build incompatibility. Merely touching the same package, helper, or test suite without violating assumptions is "NONE".
-- "CONFLICT": Textual OR hidden cross-file semantic conflict where merging BOTH breaks behavior, invariants, return types/values, defaults, regex/parsing/formatting rules, public export/registry snapshots, or tests — even if they touch disjoint files, Git merges cleanly, and each PR's individual tests pass.
+Carefully inspect BOTH unified diffs and the static evidence to classify the EXACT interaction relation as ONE of:
+- "CONFLICT": Textual OR hidden cross-file semantic conflict where merging BOTH breaks behavior, invariants, or tests — even if they touch disjoint files, Git merges cleanly, and individual tests pass. Actively check all three semantic conflict patterns:
+  (1) Producer/Consumer Contract Break: one PR changes a helper's return value/type, default, normalization, regex/splitting/parsing rule, exception, or edge-case behavior while the other PR calls or relies on the original contract;
+  (2) Export/Registry/Namespace Drift: one PR adds, removes, or changes public symbols/exports (`__init__.py`, `index.ts`, `__all__`, decorators, validators) while the other PR snapshots, enumerates, or asserts over that module's export surface or registry;
+  (3) Incompatible State/Options/Invariants: both PRs modify related flags, middleware, schemas, or shared invariants that clash when combined.
 - "DEPENDS_ON": One PR (`source`) requires new symbols, modules, signatures, or behavior introduced by the other PR (`target`) to compile or pass tests.
 - "ALL_OR_NONE": Both PRs fail individually (e.g., mutual imports or split implementation + strict test/contract) and ONLY pass when merged atomically together.
-- "DUPLICATE": Both PRs implement the same feature/utility redundantly or incompatibly; at most one should merge.
+- "DUPLICATE": Both PRs solve the same problem or define the same utility redundantly/incompatibly; at most one should merge.
 - "SUPERSEDES": One PR (`new`) strictly obsoletes and replaces the other (`old`).
+- "NONE": Independent changes that can safely merge in any order (choose "NONE" only after verifying none of the concrete conflict, dependency, atomic, duplicate, or supersedes patterns above apply).
 
-If relation is "CONFLICT" and the repository is Python, ALSO provide a short standalone Python differential probe (`probe_code`, <= 15 lines, NO third-party imports outside stdlib + repo package) that imports and invokes the consumer/affected API on a concrete witness input and prints a deterministic representation of the result (or asserts the contract). The harness runs `probe_code` on `Base+PR_A`, `Base+PR_B`, and `Base+PR_A+PR_B` to compare outputs deterministically.
+If relation is "CONFLICT" and the repository is Python, ALSO provide a short standalone Python differential probe (`probe_code`, <= 15 lines, NO third-party imports outside stdlib + repo package) that imports and invokes the consumer/affected API on a targeted witness input where `Base+PR_A` (or `Base+PR_B`) and `Base+PR_A+PR_B` diverge, and prints a deterministic representation of the output.
 
 Return STRICT JSON ONLY:
 {
@@ -490,14 +493,11 @@ def recover_relations_sparse(
                     out.probes_confirmed_conflicts += 1
                     probe_confirmed = True
                     conf = max(conf, 0.99)
-                elif pres.clean_no_divergence and conf < 0.88:
+                elif pres.clean_no_divergence and conf < 0.78:
                     # Probe executed cleanly with identical behavior in both sandboxes -> refute weak FP
                     probe_refuted = True
 
-        if rel == "NONE" or probe_refuted:
-            continue
-        req_conf = 0.72 if (rel == "CONFLICT" and not probe_confirmed) else confidence_threshold
-        if conf < req_conf:
+        if rel == "NONE" or probe_refuted or conf < confidence_threshold:
             continue
 
         if rel == "CONFLICT":
