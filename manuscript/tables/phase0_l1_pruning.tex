@@ -1,0 +1,16 @@
+\begin{table}[t]
+\centering
+\small
+\caption{Zero-token L1 candidate-graph pruning vs.\ gold relation recall on all 18 BulkPR-Bench repositories (581 PRs, 9,088 candidate pairs, 198 interacting gold pairs, 60 hidden semantic pairs).}
+\label{tab:phase0_l1}
+\begin{tabular}{lrrrrrr}
+\toprule
+Static Front-End (0 LLM Tokens) & Pruned (\%) & Kept Pairs & Direct Rec. & Cluster Rec. & Hidden Rec. & CPU (ms) \\
+\midrule
+Line-Range Overlap (Git Hunk Proxy) & 99.9\% & 6 & 0.0\% & 0.0\% & 0.0\% & 91.8 \\
+Shared-File Partitioning (Trunk Baseline) & 99.1\% & 84 & 0.5\% & 0.5\% & 0.0\% & 74.0 \\
+\textbf{HyperMerge L1 (Diff-Only Symbol Graph)} & 96.3\% & 339 & 80.8\% & 84.8\% & 55.0\% & 99.9 \\
+HyperMerge L1 + Disjoint-File Soft Edges & 95.7\% & 389 & 81.3\% & 86.4\% & 55.0\% & 94.2 \\
+\bottomrule
+\end{tabular}
+\end{table}

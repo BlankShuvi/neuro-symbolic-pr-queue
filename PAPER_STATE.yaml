@@ -1,0 +1,72 @@
+paper_id: "03"
+slug: "neuro-symbolic-pr-queue"
+title: "HyperMerge: Neuro-Symbolic Hypergraph Governance for High-Velocity Interacting Pull-Request Queues"
+short_name: "HyperMerge"
+paper_type: "empirical_and_infra_system" # neuro-symbolic systems method + adversarial stress benchmark + open-source CLI
+status: "P2_FULL_EXPERIMENTS" # P0_IDEATION | P1_SETUP_DRYRUN | P2_FULL_EXPERIMENTS | P3_DRAFTING | P4_POLISH_REVIEW | P5_SUBMITTED | P6_INTERVIEW_READY
+created_at: "2026-12-10"
+updated_at: "2026-12-10"
+
+career_positioning: "AI Agent Infra / Software Engineering Systems (arXiv + Open-Source CLI git-queue-governor + KDD'27 BulkPR-Bench SOTA Solver + ICSE/FSE/COLM/TMLR)"
+
+target_venues:
+  l1_preprint: "arXiv (cs.SE / cs.AI / cs.DC) + Open-Source CLI & Evaluation Harness"
+  l2_workshop: "Top-Venue Non-archival Coding-Agent / AI-for-SE Workshop"
+  l3_formal: "TMLR (Open Access, free) / ICSE / FSE / COLM / ASE / ACL-EMNLP-ICSE Demo Track"
+  deadline: "Rolling (TMLR) / 6-week target for L1 + Workshop submission (~2027-01-21)"
+
+compute_budget:
+  platform: "Phase-0 Zero-Cost CPU Program Analysis + Exact Solver Prototyping -> Google Colab Ultra (Single A100/L4 vLLM Qwen2.5-Coder / Qwen3-Coder, Zero-Docker Linux venv/worktree execution) + Optional Small API Upper-Bound Comparison"
+  drive_output_dir: "/content/drive/MyDrive/paper_runs/03-neuro-symbolic-pr-queue"
+  dry_run_passed: true
+
+architecture_layers:
+  l1_symbolic_frontend: "Zero-token CPU git merge-tree + Tree-sitter/AST symbol read/write/def-use & call-graph conflict/dependency/duplicate extraction (prunes 80-90% non-interacting PR pairs into sparse 2-7 PR components)"
+  l2_sparse_adversarial_probe: "Targeted LLM relation classifier + executable differential falsification test synthesis ONLY on sparse high-risk candidate clusters (catching the 12-42% hidden semantic conflicts & must-reject defects invisible to public CI)"
+  l3_exact_hypergraph_solver: "OR-Tools CP-SAT / ILP exact planner encoding all 7 BulkPR relation families (pairwise/higher-order conflict, dependency, all-or-none, must-reject, duplicate, supersedes) into provably optimal safe subset + executable topological merge order"
+  l4_cdcl_gate_feedback: "Online closed-loop replanning: public-CI or adversarial-probe failures inject learned nogood/conflict clauses back into the hypergraph and re-solve in <50ms"
+
+research_questions:
+  - "RQ1 (Queue Governance Effectiveness & Small-Model Lift): On BulkPR-Bench (18 repos, 581 PRs, 7 relation families), how much does HyperMerge improve Relational Delivery Score (RDS), Global Safety-Gated Yield (Global-SGY), CriticalRecall, and Exact Completion over deterministic CI queues and generic frontier-LLM agent scaffolds—and can a single-GPU open-weight 14B/32B model with HyperMerge outperform frontier closed models running unconstrained?"
+  - "RQ2 (Component Attribution & Ablation): What is the isolated contribution of each layer—L1 AST/symbol graph pruning, L2 sparse adversarial differential probing, L3 exact CP-SAT hypergraph planning, and L4 CDCL gate-feedback replanning—to safety, recall, and exact whole-queue completion?"
+  - "RQ3 (Adversarial High-Velocity Scaling & Diff-Bloat Stress Test): On freshly constructed contamination-free adversarial PR queues (MergeStorm: scaling queue depth K in {4, 8, 16, 32, 64}, conflict density, hidden semantic cross-file interference, duplicate agent PRs, and 1x-10x AI diff bloat), where do naive FIFO, industrial build-target batching, and pure-LLM governors collapse, and how does HyperMerge scale in throughput, CI rebase waste, and token cost?"
+  - "RQ4 (Failure Taxonomy & Trust Boundaries): Which semantic conflict regimes (e.g., dynamic dispatch, external config/env state, cross-service implicit contracts) evade L1/L2 static+differential detection, and how cleanly do L4 gate feedback and conservative fallback contain unsafe merge rates?"
+
+baselines:
+  deterministic_and_industrial:
+    - "merge_queue_fifo: Standard sequential FIFO public-CI merge queue (BulkPR-Bench baseline)"
+    - "ci_fixedpoint: Iterative public-CI re-evaluation after trunk updates (BulkPR-Bench strongest deterministic baseline, 53.1% RDS, 0% Global-SGY)"
+    - "batch_greedy_bisect: Speculative batching with binary-search bisect on failure (industrial Mergify/Aviator/SubmitQueue-style baseline)"
+    - "file_overlap_partition: Coarse file/package-level non-overlapping lane partitioning (Trunk-style static graph baseline)"
+  pure_llm_and_frontier:
+    - "frontier_bulkpr_reference: Official BulkPR-Bench v1.0.1 camera-ready runs (Claude-Opus-4.8 66.6% RDS / 5.6% Global-SGY, GPT-5.4 62.0% / 13.0%, GLM-5.2, Kimi-K3, Qwen3.7-Max, DeepSeek-V4-Pro)"
+    - "open_llm_generic_agent: Same open-weight vLLM model (Qwen2.5-Coder / Qwen3-Coder) under generic diff-reading prompt without HyperMerge"
+  ablations:
+    - "hypermerge_no_l1_pruning: Skip AST symbol pruning (dense LLM relation extraction)"
+    - "hypermerge_no_l2_probes: AST graph + LLM static classification only (no executable adversarial differential tests)"
+    - "hypermerge_no_l3_cpsat: Recovered relation graph fed to LLM planner instead of exact CP-SAT solver"
+    - "hypermerge_no_l4_cdcl: Open-loop single-shot plan without gate-feedback clause learning"
+
+evaluation_metrics:
+  - "RDS (Relational Delivery Score): Official BulkPR-Bench primary ranking metric"
+  - "Global-SGY (Global Safety-Gated Yield): Strict whole-queue safe delivery rate"
+  - "Exact Completion & Unsafe Merge Rate: Strict whole-queue optimality vs catastrophic unsafe merges"
+  - "CriticalRecall & Relation F1: Typed recovery accuracy across all 7 relation families (including hidden relations)"
+  - "Throughput, CI Rebase Waste, Wall-Clock Latency & Token Cost per Safely Merged PR"
+
+gates:
+  gate1_topic_approved: true
+  gate2_dry_run_approved: true
+  gate3_pdf_verified: false
+  gate4_interview_prep_done: false
+
+links:
+  github_repo: "https://github.com/BlankShuvi/neuro-symbolic-pr-queue"
+  overleaf_project: ""
+  arxiv_id: ""
+  reference_benchmark: "https://github.com/Eureka246/BulkPR-Bench-Release"
+
+next_actions:
+  - "[DONE] Gate 2 已批准；代码已推至个人 GitHub 仓库 https://github.com/BlankShuvi/neuro-symbolic-pr-queue"
+  - "在 Google Colab Ultra (A100) 打开 notebooks/colab_runner.ipynb 一键运行全量 Qwen2.5-Coder-14B-Instruct（Track 1 BulkPR-Bench 18 仓 + Track 2 MergeStorm K=4..64 x Bloat 1x..10x + 全消融），结果自动增量落盘 Google Drive"
+  - "全量 JSONL 同步回本地 data/ 后，运行 analyze_and_plot.py 生成终稿矢量图与 LaTeX 表，进入 P3 论文成稿"

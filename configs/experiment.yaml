@@ -1,0 +1,19 @@
+experiment:
+  name: "03-neuro-symbolic-pr-queue"
+  seed: 42
+  dry_run_limit: 5
+
+models:
+  - name: "Qwen/Qwen2.5-7B-Instruct"
+    backend: "vllm"
+    temperature: 0.0
+    max_tokens: 1024
+
+conditions:
+  - "baseline"
+  - "treatment_a"
+
+paths:
+  output_jsonl: "data/results.jsonl"
+  tables_dir: "manuscript/tables"
+  figures_dir: "figures"

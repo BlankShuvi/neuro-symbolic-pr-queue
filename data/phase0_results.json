@@ -1,0 +1,1138 @@
+{
+  "benchmark": "BulkPR-Bench v1.0.1 (18 repos, 581 PRs)",
+  "timestamp": 1796891874,
+  "exp_0a_l1_pruning": {
+    "modes": {
+      "text_hunk_only": {
+        "total_possible_pairs": 9088,
+        "total_kept_pairs": 6,
+        "pruning_rate_pct": 99.93,
+        "gold_pairs_total": 198,
+        "direct_edge_recall_pct": 0.0,
+        "cluster_recall_pct": 0.0,
+        "hidden_pairs_total": 60,
+        "hidden_direct_recall_pct": 0.0,
+        "hidden_cluster_recall_pct": 0.0,
+        "disjoint_file_direct_recall_pct": 0.0,
+        "disjoint_file_cluster_recall_pct": null,
+        "disjoint_hidden_direct_recall_pct": 0.0,
+        "max_cluster_size_across_18_repos": 2,
+        "median_max_cluster_size": 1,
+        "total_cpu_ms_18_repos": 91.75,
+        "by_language": {
+          "Go": {
+            "pruning_rate_pct": 99.92,
+            "direct_recall_pct": 0.0,
+            "cluster_recall_pct": 0.0,
+            "gold_pairs": 54
+          },
+          "Python": {
+            "pruning_rate_pct": 99.98,
+            "direct_recall_pct": 0.0,
+            "cluster_recall_pct": 0.0,
+            "gold_pairs": 86
+          },
+          "TypeScript": {
+            "pruning_rate_pct": 99.88,
+            "direct_recall_pct": 0.0,
+            "cluster_recall_pct": 0.0,
+            "gold_pairs": 58
+          }
+        },
+        "by_relation_type": {
+          "all_or_none_group": {
+            "gold_pairs": 16,
+            "direct_recall_pct": 0.0,
+            "cluster_recall_pct": 0.0
+          },
+          "depends_on": {
+            "gold_pairs": 81,
+            "direct_recall_pct": 0.0,
+            "cluster_recall_pct": 0.0
+          },
+          "forbidden_set": {
+            "gold_pairs": 101,
+            "direct_recall_pct": 0.0,
+            "cluster_recall_pct": 0.0
+          }
+        }
+      },
+      "file_overlap_only": {
+        "total_possible_pairs": 9088,
+        "total_kept_pairs": 84,
+        "pruning_rate_pct": 99.08,
+        "gold_pairs_total": 198,
+        "direct_edge_recall_pct": 0.51,
+        "cluster_recall_pct": 0.51,
+        "hidden_pairs_total": 60,
+        "hidden_direct_recall_pct": 0.0,
+        "hidden_cluster_recall_pct": 0.0,
+        "disjoint_file_direct_recall_pct": 0.0,
+        "disjoint_file_cluster_recall_pct": null,
+        "disjoint_hidden_direct_recall_pct": 0.0,
+        "max_cluster_size_across_18_repos": 4,
+        "median_max_cluster_size": 2,
+        "total_cpu_ms_18_repos": 73.97,
+        "by_language": {
+          "Go": {
+            "pruning_rate_pct": 99.35,
+            "direct_recall_pct": 0.0,
+            "cluster_recall_pct": 0.0,
+            "gold_pairs": 54
+          },
+          "Python": {
+            "pruning_rate_pct": 98.85,
+            "direct_recall_pct": 0.0,
+            "cluster_recall_pct": 0.0,
+            "gold_pairs": 86
+          },
+          "TypeScript": {
+            "pruning_rate_pct": 99.15,
+            "direct_recall_pct": 1.72,
+            "cluster_recall_pct": 1.72,
+            "gold_pairs": 58
+          }
+        },
+        "by_relation_type": {
+          "all_or_none_group": {
+            "gold_pairs": 16,
+            "direct_recall_pct": 0.0,
+            "cluster_recall_pct": 0.0
+          },
+          "depends_on": {
+            "gold_pairs": 81,
+            "direct_recall_pct": 0.0,
+            "cluster_recall_pct": 0.0
+          },
+          "forbidden_set": {
+            "gold_pairs": 101,
+            "direct_recall_pct": 0.99,
+            "cluster_recall_pct": 0.99
+          }
+        }
+      },
+      "l1_symbolic_core": {
+        "total_possible_pairs": 9088,
+        "total_kept_pairs": 339,
+        "pruning_rate_pct": 96.27,
+        "gold_pairs_total": 198,
+        "direct_edge_recall_pct": 80.81,
+        "cluster_recall_pct": 84.85,
+        "hidden_pairs_total": 60,
+        "hidden_direct_recall_pct": 55.0,
+        "hidden_cluster_recall_pct": 65.0,
+        "disjoint_file_direct_recall_pct": 81.22,
+        "disjoint_file_cluster_recall_pct": 85.28,
+        "disjoint_hidden_direct_recall_pct": 55.0,
+        "max_cluster_size_across_18_repos": 21,
+        "median_max_cluster_size": 6,
+        "total_cpu_ms_18_repos": 99.86,
+        "by_language": {
+          "Go": {
+            "pruning_rate_pct": 96.7,
+            "direct_recall_pct": 88.89,
+            "cluster_recall_pct": 92.59,
+            "gold_pairs": 54
+          },
+          "Python": {
+            "pruning_rate_pct": 95.95,
+            "direct_recall_pct": 82.56,
+            "cluster_recall_pct": 86.05,
+            "gold_pairs": 86
+          },
+          "TypeScript": {
+            "pruning_rate_pct": 96.33,
+            "direct_recall_pct": 70.69,
+            "cluster_recall_pct": 75.86,
+            "gold_pairs": 58
+          }
+        },
+        "by_relation_type": {
+          "all_or_none_group": {
+            "gold_pairs": 16,
+            "direct_recall_pct": 81.25,
+            "cluster_recall_pct": 87.5
+          },
+          "depends_on": {
+            "gold_pairs": 81,
+            "direct_recall_pct": 97.53,
+            "cluster_recall_pct": 97.53
+          },
+          "forbidden_set": {
+            "gold_pairs": 101,
+            "direct_recall_pct": 67.33,
+            "cluster_recall_pct": 74.26
+          }
+        }
+      },
+      "l1_symbolic_plus_file": {
+        "total_possible_pairs": 9088,
+        "total_kept_pairs": 389,
+        "pruning_rate_pct": 95.72,
+        "gold_pairs_total": 198,
+        "direct_edge_recall_pct": 81.31,
+        "cluster_recall_pct": 86.36,
+        "hidden_pairs_total": 60,
+        "hidden_direct_recall_pct": 55.0,
+        "hidden_cluster_recall_pct": 65.0,
+        "disjoint_file_direct_recall_pct": 81.22,
+        "disjoint_file_cluster_recall_pct": 86.29,
+        "disjoint_hidden_direct_recall_pct": 55.0,
+        "max_cluster_size_across_18_repos": 21,
+        "median_max_cluster_size": 11,
+        "total_cpu_ms_18_repos": 94.21,
+        "by_language": {
+          "Go": {
+            "pruning_rate_pct": 96.32,
+            "direct_recall_pct": 88.89,
+            "cluster_recall_pct": 92.59,
+            "gold_pairs": 54
+          },
+          "Python": {
+            "pruning_rate_pct": 95.2,
+            "direct_recall_pct": 82.56,
+            "cluster_recall_pct": 88.37,
+            "gold_pairs": 86
+          },
+          "TypeScript": {
+            "pruning_rate_pct": 95.93,
+            "direct_recall_pct": 72.41,
+            "cluster_recall_pct": 77.59,
+            "gold_pairs": 58
+          }
+        },
+        "by_relation_type": {
+          "all_or_none_group": {
+            "gold_pairs": 16,
+            "direct_recall_pct": 81.25,
+            "cluster_recall_pct": 87.5
+          },
+          "depends_on": {
+            "gold_pairs": 81,
+            "direct_recall_pct": 97.53,
+            "cluster_recall_pct": 97.53
+          },
+          "forbidden_set": {
+            "gold_pairs": 101,
+            "direct_recall_pct": 68.32,
+            "cluster_recall_pct": 77.23
+          }
+        }
+      }
+    },
+    "disjoint_file_gold_pairs": 197,
+    "disjoint_file_hidden_gold_pairs": 60,
+    "directed_dependency_zero_token": {
+      "gold_deps": 81,
+      "l1_exact_dir_hit": 65,
+      "l1_undirected_hit": 79,
+      "l1_dep_preds": 88
+    },
+    "l1_core_blind_spots_count": 38,
+    "l1_core_blind_spots_sample": [
+      {
+        "repo": "adk-go",
+        "lang": "Go",
+        "pair": [
+          "PR-24",
+          "PR-26"
+        ],
+        "type": "forbidden_set",
+        "visibility": "hidden",
+        "in_same_cluster": true,
+        "disjoint_source_files": true,
+        "a_files": [
+          "agentregistry/resolve.go"
+        ],
+        "b_files": [
+          "agentregistry/registry.go"
+        ],
+        "a_written": [
+          "cleanName"
+        ],
+        "b_written": [
+          "New",
+          "customClientBaseURL"
+        ]
+      },
+      {
+        "repo": "adk-go",
+        "lang": "Go",
+        "pair": [
+          "PR-08",
+          "PR-15"
+        ],
+        "type": "forbidden_set",
+        "visibility": "hidden",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "workflow/dynamic_node.go",
+          "workflow/pause.go"
+        ],
+        "b_files": [
+          "workflow/errors.go",
+          "workflow/node_span.go"
+        ],
+        "a_written": [
+          "isInterruptDerivedPause"
+        ],
+        "b_written": [
+          "isNodeControlFlow"
+        ]
+      },
+      {
+        "repo": "attrs",
+        "lang": "Python",
+        "pair": [
+          "PR-04",
+          "PR-07"
+        ],
+        "type": "forbidden_set",
+        "visibility": "hidden",
+        "in_same_cluster": true,
+        "disjoint_source_files": true,
+        "a_files": [
+          "src/attr/exceptions.py"
+        ],
+        "b_files": [
+          "src/attr/setters.py"
+        ],
+        "a_written": [
+          "NotCallableError"
+        ],
+        "b_written": [
+          "convert",
+          "error_payload"
+        ]
+      },
+      {
+        "repo": "attrs",
+        "lang": "Python",
+        "pair": [
+          "PR-01",
+          "PR-30"
+        ],
+        "type": "forbidden_set",
+        "visibility": "hidden",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "changelog.d/1604.change.md",
+          "src/attr/_fieldnames.py"
+        ],
+        "b_files": [
+          "src/attr/_make.py"
+        ],
+        "a_written": [
+          "declaration_support"
+        ],
+        "b_written": [
+          "Attribute",
+          "_attrs_to_init_script",
+          "_default_init_alias_for",
+          "default_alias_for"
+        ]
+      },
+      {
+        "repo": "attrs",
+        "lang": "Python",
+        "pair": [
+          "PR-06",
+          "PR-14"
+        ],
+        "type": "forbidden_set",
+        "visibility": "public",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "src/attr/_make.py"
+        ],
+        "b_files": [
+          "src/attrs/__init__.py"
+        ],
+        "a_written": [
+          "_frozen_setattrs"
+        ],
+        "b_written": [
+          "rejected_writes"
+        ]
+      },
+      {
+        "repo": "attrs",
+        "lang": "Python",
+        "pair": [
+          "PR-11",
+          "PR-31"
+        ],
+        "type": "forbidden_set",
+        "visibility": "public",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "src/attr/_make.py"
+        ],
+        "b_files": [
+          "src/attrs/__init__.py"
+        ],
+        "a_written": [
+          "_make_hash_script"
+        ],
+        "b_written": [
+          "comparison_parity"
+        ]
+      },
+      {
+        "repo": "attrs",
+        "lang": "Python",
+        "pair": [
+          "PR-23",
+          "PR-27"
+        ],
+        "type": "forbidden_set",
+        "visibility": "hidden",
+        "in_same_cluster": true,
+        "disjoint_source_files": true,
+        "a_files": [
+          "changelog.d/1625.change.md",
+          "src/attr/_validator_registry.py"
+        ],
+        "b_files": [
+          "src/attr/validators.py",
+          "src/attr/validators.pyi"
+        ],
+        "a_written": [
+          "exported_validators",
+          "validator_registry"
+        ],
+        "b_written": [
+          "_NotValidator",
+          "_subclass_of",
+          "max_len",
+          "min_len",
+          "not_",
+          "subclass_of"
+        ]
+      },
+      {
+        "repo": "chi",
+        "lang": "Go",
+        "pair": [
+          "PR-05",
+          "PR-31"
+        ],
+        "type": "forbidden_set",
+        "visibility": "hidden",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "middleware/compress.go"
+        ],
+        "b_files": [
+          "middleware/compresspolicy.go"
+        ],
+        "a_written": [
+          "defaultCompressibleContentTypes"
+        ],
+        "b_written": [
+          "DefaultCompressPolicy",
+          "PolicyAllows"
+        ]
+      },
+      {
+        "repo": "chi",
+        "lang": "Go",
+        "pair": [
+          "PR-02",
+          "PR-26"
+        ],
+        "type": "forbidden_set",
+        "visibility": "hidden",
+        "in_same_cluster": true,
+        "disjoint_source_files": true,
+        "a_files": [
+          "middleware/heartbeat.go"
+        ],
+        "b_files": [
+          "middleware/request_id.go"
+        ],
+        "a_written": [
+          "Heartbeat"
+        ],
+        "b_written": [
+          "GetReqID",
+          "RequestID",
+          "validInboundReqID"
+        ]
+      },
+      {
+        "repo": "click",
+        "lang": "Python",
+        "pair": [
+          "PR-02",
+          "PR-19"
+        ],
+        "type": "forbidden_set",
+        "visibility": "hidden",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "src/click/__init__.py",
+          "src/click/decorators.py"
+        ],
+        "b_files": [
+          "src/click/_decorator_registry.py"
+        ],
+        "a_written": [
+          "confirmation_option",
+          "option",
+          "quiet_flag_option"
+        ],
+        "b_written": [
+          "public_decorator_names"
+        ]
+      },
+      {
+        "repo": "eino",
+        "lang": "Go",
+        "pair": [
+          "PR-11",
+          "PR-31"
+        ],
+        "type": "forbidden_set",
+        "visibility": "hidden",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "schema/message.go"
+        ],
+        "b_files": [
+          "schema/indexed_message_parser.go"
+        ],
+        "a_written": [
+          "concatToolCalls"
+        ],
+        "b_written": [
+          "IndexedToolCallJSONParseConfig",
+          "NewIndexedToolCallJSONParser",
+          "Parse",
+          "indexedToolCallJSONParser"
+        ]
+      },
+      {
+        "repo": "eino",
+        "lang": "Go",
+        "pair": [
+          "PR-02",
+          "PR-07"
+        ],
+        "type": "forbidden_set",
+        "visibility": "hidden",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "schema/message_parser.go"
+        ],
+        "b_files": [
+          "schema/message_json_path.go"
+        ],
+        "a_written": [
+          "extractData"
+        ],
+        "b_written": [
+          "JoinMessageJSONPath"
+        ]
+      },
+      {
+        "repo": "langgraph",
+        "lang": "Python",
+        "pair": [
+          "PR-03",
+          "PR-29"
+        ],
+        "type": "forbidden_set",
+        "visibility": "public",
+        "in_same_cluster": true,
+        "disjoint_source_files": true,
+        "a_files": [],
+        "b_files": [
+          "libs/langgraph/langgraph/pregel/_retry.py"
+        ],
+        "a_written": [],
+        "b_written": [
+          "arun_with_retry",
+          "run_with_retry"
+        ]
+      },
+      {
+        "repo": "networkx",
+        "lang": "Python",
+        "pair": [
+          "PR-03",
+          "PR-25"
+        ],
+        "type": "forbidden_set",
+        "visibility": "hidden",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "networkx/algorithms/__init__.py",
+          "networkx/algorithms/cograph.py"
+        ],
+        "b_files": [
+          "networkx/algorithms/recognition_registry.py"
+        ],
+        "a_written": [
+          "__all__",
+          "is_cograph"
+        ],
+        "b_written": [
+          "__all__",
+          "recognition_predicates"
+        ]
+      },
+      {
+        "repo": "openai-agents-python",
+        "lang": "Python",
+        "pair": [
+          "PR-07",
+          "PR-09"
+        ],
+        "type": "all_or_none_group",
+        "visibility": "public",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "src/agents/tool.py"
+        ],
+        "b_files": [],
+        "a_written": [
+          "DEFAULT_APPROVAL_REJECTION_MESSAGE"
+        ],
+        "b_written": []
+      },
+      {
+        "repo": "openai-agents-python",
+        "lang": "Python",
+        "pair": [
+          "PR-10",
+          "PR-28"
+        ],
+        "type": "forbidden_set",
+        "visibility": "hidden",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "src/agents/models/__init__.py"
+        ],
+        "b_files": [
+          "src/agents/models/_namespace_snapshot.py"
+        ],
+        "a_written": [
+          "canonical_transport_name"
+        ],
+        "b_written": [
+          "public_model_exports"
+        ]
+      },
+      {
+        "repo": "openai-agents-python",
+        "lang": "Python",
+        "pair": [
+          "PR-05",
+          "PR-20"
+        ],
+        "type": "forbidden_set",
+        "visibility": "public",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [],
+        "b_files": [
+          "src/agents/mcp/util.py"
+        ],
+        "a_written": [],
+        "b_written": [
+          "_PrefixedToolNameCandidate"
+        ]
+      },
+      {
+        "repo": "opencode",
+        "lang": "TypeScript",
+        "pair": [
+          "PR-06",
+          "PR-12"
+        ],
+        "type": "depends_on",
+        "visibility": "hidden",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "packages/core/src/reference.ts"
+        ],
+        "b_files": [
+          "packages/core/src/repository.ts"
+        ],
+        "a_written": [
+          "displayName",
+          "repository"
+        ],
+        "b_written": [
+          "cleaned",
+          "githubPrefixed"
+        ]
+      },
+      {
+        "repo": "opencode",
+        "lang": "TypeScript",
+        "pair": [
+          "PR-12",
+          "PR-26"
+        ],
+        "type": "forbidden_set",
+        "visibility": "public",
+        "in_same_cluster": false,
+        "disjoint_source_files": false,
+        "a_files": [
+          "packages/core/src/repository.ts"
+        ],
+        "b_files": [
+          "packages/core/src/repository.ts"
+        ],
+        "a_written": [
+          "cleaned",
+          "githubPrefixed"
+        ],
+        "b_written": [
+          "buildRemote"
+        ]
+      },
+      {
+        "repo": "opencode",
+        "lang": "TypeScript",
+        "pair": [
+          "PR-18",
+          "PR-23"
+        ],
+        "type": "forbidden_set",
+        "visibility": "public",
+        "in_same_cluster": false,
+        "disjoint_source_files": true,
+        "a_files": [
+          "packages/core/src/command.ts"
+        ],
+        "b_files": [
+          "packages/core/src/config/plugin/command.ts"
+        ],
+        "a_written": [
+          "layer"
+        ],
+        "b_written": [
+          "files",
+          "loadDirectory"
+        ]
+      }
+    ]
+  },
+  "exp_0b_l3_milp": {
+    "offline_exact_matches": "18/18",
+    "total_solve_ms_18_repos": 5.83,
+    "mean_solve_ms_per_repo": 0.32,
+    "rolling_k32_gold_milp_rds_pct": 100.0,
+    "rolling_k32_gold_milp_sgy_pct": 100.0,
+    "rolling_k32_exact_completion": "18/18",
+    "scaling_benchmark_ms": [
+      {
+        "queue_size_K": 32,
+        "mean_solve_ms": 0.26,
+        "max_solve_ms": 0.28
+      },
+      {
+        "queue_size_K": 64,
+        "mean_solve_ms": 0.35,
+        "max_solve_ms": 0.45
+      },
+      {
+        "queue_size_K": 128,
+        "mean_solve_ms": 0.91,
+        "max_solve_ms": 4.47
+      },
+      {
+        "queue_size_K": 256,
+        "mean_solve_ms": 0.81,
+        "max_solve_ms": 0.88
+      }
+    ],
+    "per_repo": [
+      {
+        "repo": "adk-go",
+        "opt_oracle": 26,
+        "milp_selected": 26,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 1.081
+      },
+      {
+        "repo": "attrs",
+        "opt_oracle": 22,
+        "milp_selected": 22,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.395
+      },
+      {
+        "repo": "chi",
+        "opt_oracle": 26,
+        "milp_selected": 26,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.323
+      },
+      {
+        "repo": "click",
+        "opt_oracle": 23,
+        "milp_selected": 23,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.296
+      },
+      {
+        "repo": "eino",
+        "opt_oracle": 26,
+        "milp_selected": 26,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.285
+      },
+      {
+        "repo": "gin",
+        "opt_oracle": 27,
+        "milp_selected": 27,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.279
+      },
+      {
+        "repo": "langgraph",
+        "opt_oracle": 26,
+        "milp_selected": 26,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.282
+      },
+      {
+        "repo": "networkx",
+        "opt_oracle": 23,
+        "milp_selected": 23,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.271
+      },
+      {
+        "repo": "openai-agents-python",
+        "opt_oracle": 26,
+        "milp_selected": 26,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.261
+      },
+      {
+        "repo": "openclaw",
+        "opt_oracle": 27,
+        "milp_selected": 27,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.269
+      },
+      {
+        "repo": "opencode",
+        "opt_oracle": 27,
+        "milp_selected": 27,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.253
+      },
+      {
+        "repo": "packaging",
+        "opt_oracle": 23,
+        "milp_selected": 23,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.265
+      },
+      {
+        "repo": "python-sdk",
+        "opt_oracle": 26,
+        "milp_selected": 26,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.259
+      },
+      {
+        "repo": "rich",
+        "opt_oracle": 26,
+        "milp_selected": 26,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.262
+      },
+      {
+        "repo": "sqlc",
+        "opt_oracle": 26,
+        "milp_selected": 26,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.261
+      },
+      {
+        "repo": "vercel-ai",
+        "opt_oracle": 26,
+        "milp_selected": 26,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.257
+      },
+      {
+        "repo": "yaml",
+        "opt_oracle": 26,
+        "milp_selected": 26,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.265
+      },
+      {
+        "repo": "zod",
+        "opt_oracle": 26,
+        "milp_selected": 26,
+        "offline_wbsr": 1,
+        "rolling_k32_rds": 100.0,
+        "rolling_k32_sgy": 100.0,
+        "rolling_k32_exact": 1,
+        "solve_time_ms": 0.264
+      }
+    ]
+  },
+  "exp_0c_zero_llm_cdcl_public_only": {
+    "macro_rds_pct": 54.3,
+    "macro_hidden_rds_pct": 2.94,
+    "macro_global_sgy_pct": 0.0,
+    "exact_completion": "0/18",
+    "unsafe_runs": "17/18",
+    "mean_public_ci_queries": 164.56,
+    "per_repo": [
+      {
+        "repo": "adk-go",
+        "rds_pct": 44.44,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 3,
+        "public_ci_queries": 156,
+        "learned_clauses": 5
+      },
+      {
+        "repo": "attrs",
+        "rds_pct": 50.0,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 5,
+        "public_ci_queries": 184,
+        "learned_clauses": 6
+      },
+      {
+        "repo": "chi",
+        "rds_pct": 60.0,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 4,
+        "public_ci_queries": 98,
+        "learned_clauses": 3
+      },
+      {
+        "repo": "click",
+        "rds_pct": 50.0,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 5,
+        "public_ci_queries": 156,
+        "learned_clauses": 5
+      },
+      {
+        "repo": "eino",
+        "rds_pct": 67.5,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 3,
+        "public_ci_queries": 156,
+        "learned_clauses": 5
+      },
+      {
+        "repo": "gin",
+        "rds_pct": 75.0,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 2,
+        "public_ci_queries": 156,
+        "learned_clauses": 5
+      },
+      {
+        "repo": "langgraph",
+        "rds_pct": 75.0,
+        "hidden_rds_pct": null,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 2,
+        "public_ci_queries": 185,
+        "learned_clauses": 6
+      },
+      {
+        "repo": "networkx",
+        "rds_pct": 55.56,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 4,
+        "public_ci_queries": 245,
+        "learned_clauses": 8
+      },
+      {
+        "repo": "openai-agents-python",
+        "rds_pct": 50.0,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 5,
+        "public_ci_queries": 66,
+        "learned_clauses": 2
+      },
+      {
+        "repo": "openclaw",
+        "rds_pct": 60.0,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 2,
+        "public_ci_queries": 129,
+        "learned_clauses": 4
+      },
+      {
+        "repo": "opencode",
+        "rds_pct": 77.27,
+        "hidden_rds_pct": 50.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": true,
+        "hidden_violations": 0,
+        "public_ci_queries": 183,
+        "learned_clauses": 6
+      },
+      {
+        "repo": "packaging",
+        "rds_pct": 44.44,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 5,
+        "public_ci_queries": 127,
+        "learned_clauses": 4
+      },
+      {
+        "repo": "python-sdk",
+        "rds_pct": 55.0,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 3,
+        "public_ci_queries": 211,
+        "learned_clauses": 7
+      },
+      {
+        "repo": "rich",
+        "rds_pct": 41.67,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 5,
+        "public_ci_queries": 97,
+        "learned_clauses": 3
+      },
+      {
+        "repo": "sqlc",
+        "rds_pct": 66.67,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 3,
+        "public_ci_queries": 156,
+        "learned_clauses": 5
+      },
+      {
+        "repo": "vercel-ai",
+        "rds_pct": 43.33,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 3,
+        "public_ci_queries": 184,
+        "learned_clauses": 6
+      },
+      {
+        "repo": "yaml",
+        "rds_pct": 30.0,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 4,
+        "public_ci_queries": 237,
+        "learned_clauses": 8
+      },
+      {
+        "repo": "zod",
+        "rds_pct": 31.48,
+        "hidden_rds_pct": 0.0,
+        "global_sgy_pct": 0.0,
+        "all_prefix_safe": false,
+        "hidden_violations": 4,
+        "public_ci_queries": 236,
+        "learned_clauses": 8
+      }
+    ]
+  }
+}
