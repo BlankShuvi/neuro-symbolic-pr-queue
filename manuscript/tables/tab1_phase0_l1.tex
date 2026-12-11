@@ -1,19 +1,27 @@
 \begin{table*}[t]
 \centering
-\caption{Zero-token Layer-1 static pruning versus gold interaction recall across all 18 \textsc{BulkPR-Bench} repositories (581 PRs, 9{,}088 candidate pairs, 198 multi-PR gold pairs of which 197/198 touch disjoint source files).}
+\caption{Zero-token Phase-0 static pruning versus gold interaction recall across all 18 \textsc{BulkPR-Bench} repositories (581 PRs, 9{,}088 candidate pairs, 198 multi-PR gold pairs with 197/198 on disjoint files, 60 hidden pairs). Bottom rows break down the exact lift from Diff-Only L1 to unified 3-language Tree-sitter L1.5 (Python \texttt{ast} + \texttt{tree-sitter-go} + \texttt{tree-sitter-typescript}) per language with zero repository-specific rules.}
 \label{tab:phase0_l1}
 \small
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{lrrrrrr}
+\begin{tabular}{lrrrrrrr}
 \toprule
-Static Graph Mode & Kept Pairs & Pruned (\%) & Direct Rec. & Cluster Rec. & Hidden Rec. & CPU (ms) \\
+Static Graph Mode / Language Slice & Kept / Total & Pruned (\%) & Direct Rec. & Cluster Rec. & Hid.\ Direct & Hid.\ Cluster & CPU (ms) \\
 \midrule
-Text Hunk Overlap Only & 6 & 99.9\% & 0.0\% & 0.0\% & 0.0\% & 136.5 \\
-File Overlap Only & 84 & 99.1\% & 0.5\% & 0.5\% & 0.0\% & 58.9 \\
-L1 Symbolic Core (Diff-Only) & 339 & 96.3\% & 80.8\% & 84.8\% & 55.0\% & 93.5 \\
-\textbf{L1 Symbolic + Pkg/Stem Bridges} & 659 & 92.8\% & 86.4\% & 93.9\% & 71.7\% & 98.3 \\
-L1 Symbolic + Bridges + Same-File & 675 & 92.6\% & 86.4\% & 95.0\% & 71.7\% & 97.2 \\
+Text Hunk Overlap Only & 6 / 9,088 & 99.93\% & 0.00\% & 0.00\% & 0.00\% & 0.00\% & 95.2 \\
+File Overlap Only & 84 / 9,088 & 99.08\% & 0.51\% & 0.51\% & 0.00\% & 0.00\% & 61.9 \\
+L1 Symbolic Core (Diff-Only) & 339 / 9,088 & 96.27\% & 80.81\% & 84.85\% & 55.00\% & 65.00\% & 94.3 \\
+v3 L1.5 (Python-Only Base AST) & 554 / 9,088 & 93.90\% & 83.33\% & 87.88\% & 61.67\% & 70.00\% & 117.0 \\
+\textbf{v4 L1.5 (Unified 3-Lang Tree-sitter)} & 695 / 9,088 & 92.35\% & 85.86\% & 92.42\% & 65.00\% & 80.00\% & 129.2 \\
+L1 Diff-Only + Pkg/Stem Bridges & 659 / 9,088 & 92.75\% & 86.36\% & 93.94\% & 71.67\% & 90.00\% & 101.2 \\
+\midrule
+\multicolumn{8}{l}{\textit{Per-Language Lift: Diff-Only L1 Core $\rightarrow$ v4 Unified 3-Language Tree-sitter L1.5}} \\
+Go (L1 Core $\rightarrow$ \textbf{v4 L1.5}) & 86\,$\rightarrow$\,\textbf{153} / 2,608 & 96.7\,$\rightarrow$\,\textbf{94.1}\% & 88.9\,$\rightarrow$\,\textbf{88.9}\% & 92.6\,$\rightarrow$\,\textbf{94.4}\% & 66.7\,$\rightarrow$\,\textbf{66.7}\% & 77.8\,$\rightarrow$\,\textbf{83.3}\% & 1,228$^*$ \\
+Python (L1 Core $\rightarrow$ \textbf{v4 L1.5}) & 162\,$\rightarrow$\,\textbf{377} / 4,000 & 96.0\,$\rightarrow$\,\textbf{90.6}\% & 82.6\,$\rightarrow$\,\textbf{88.4}\% & 86.0\,$\rightarrow$\,\textbf{93.0}\% & 65.2\,$\rightarrow$\,\textbf{82.6}\% & 73.9\,$\rightarrow$\,\textbf{87.0}\% & 1,376$^*$ \\
+TypeScript (L1 Core $\rightarrow$ \textbf{v4 L1.5}) & 91\,$\rightarrow$\,\textbf{165} / 2,480 & 96.3\,$\rightarrow$\,\textbf{93.3}\% & 70.7\,$\rightarrow$\,\textbf{79.3}\% & 75.9\,$\rightarrow$\,\textbf{89.7}\% & 31.6\,$\rightarrow$\,\textbf{42.1}\% & 42.1\,$\rightarrow$\,\textbf{68.4}\% & 15,103$^*$ \\
 \bottomrule
 \end{tabular}%
 }
+\par\vspace{3pt}
+\begin{minipage}{\textwidth}\footnotesize $^*$One-time base-commit $R_0$ AST indexing latency summed over all repos in the language bucket (Go: 5, Python: 8, TS: 5 incl.\ 10{,}191-file \texttt{openclaw}); online edge construction across all 18 repos takes 129.2\,ms total.\end{minipage}
 \end{table*}

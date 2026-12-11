@@ -5,7 +5,7 @@ short_name: "HyperMerge"
 paper_type: "empirical_and_infra_system" # neuro-symbolic systems method + adversarial stress benchmark + open-source CLI
 status: "P4_POLISH_REVIEW" # P0_IDEATION | P1_SETUP_DRYRUN | P2_FULL_EXPERIMENTS | P3_DRAFTING | P4_POLISH_REVIEW | P5_SUBMITTED | P6_INTERVIEW_READY
 created_at: "2026-12-10"
-updated_at: "2026-12-11"
+updated_at: "2026-12-12"
 
 career_positioning: "AI Agent Infra / Software Engineering Systems (arXiv + Open-Source CLI git-queue-governor + KDD'27 BulkPR-Bench SOTA Solver + ICSE/FSE/COLM/TMLR)"
 
@@ -16,15 +16,15 @@ target_venues:
   deadline: "Rolling (TMLR) / 6-week target for L1 + Workshop submission (~2027-01-21)"
 
 compute_budget:
-  platform: "Phase-0 Zero-Cost CPU Program Analysis + Exact Solver Prototyping -> Google Colab Ultra (Single A100/L4 vLLM Qwen2.5-Coder / Qwen3-Coder, Zero-Docker Linux venv/worktree execution) + Optional Small API Upper-Bound Comparison"
+  platform: "Phase-0 Zero-Cost CPU Program Analysis + Exact Solver Prototyping -> Google Colab (Single Tesla T4 15GB 4-bit AWQ Qwen2.5-Coder-14B-Instruct-AWQ for v4 Track 1; Single A100-40GB BF16 Qwen2.5-Coder-14B-Instruct for v3 Reference & Track 2 MergeStorm v3; Zero-Docker Linux venv/worktree execution)"
   drive_output_dir: "/content/drive/MyDrive/paper_runs/03-neuro-symbolic-pr-queue"
   dry_run_passed: true
 
 architecture_layers:
-  l1_symbolic_frontend: "Zero-token CPU git merge-tree + Tree-sitter/AST symbol read/write/def-use & call-graph conflict/dependency/duplicate extraction (prunes 80-90% non-interacting PR pairs into sparse 2-7 PR components)"
+  l1_symbolic_frontend: "Zero-token CPU diff symbol read/write/def-use + unified 3-language Tree-sitter L1.5 base-repo AST indexing (Python ast, tree-sitter-go, tree-sitter-typescript w/ transitive barrel re-exports) + L1-guided diff slicing (prunes 92.35% pairs online in 129.2ms at 92.42% cluster recall / 80.00% hidden cluster recall)"
   l2_sparse_adversarial_probe: "Targeted LLM relation classifier + executable differential falsification test synthesis ONLY on sparse high-risk candidate clusters (catching the 12-42% hidden semantic conflicts & must-reject defects invisible to public CI)"
-  l3_exact_hypergraph_solver: "OR-Tools CP-SAT / ILP exact planner encoding all 7 BulkPR relation families (pairwise/higher-order conflict, dependency, all-or-none, must-reject, duplicate, supersedes) into provably optimal safe subset + executable topological merge order"
-  l4_cdcl_gate_feedback: "Online closed-loop replanning: public-CI or adversarial-probe failures inject learned nogood/conflict clauses back into the hypergraph and re-solve in <50ms"
+  l3_exact_hypergraph_solver: "SciPy HiGHS exact MILP planner encoding all 7 BulkPR relation families (pairwise/higher-order conflict, dependency, all-or-none, must-reject, duplicate, supersedes) into provably optimal safe subset + topological merge order in <1ms up to K=256"
+  l4_cdcl_gate_feedback: "Symmetric Budget-Adaptive QuickXplain CDCL: strict CIQ<=B contract (B=0 returns [] uniformly, 0 rejections), degree-0 isolated-PR 1-query fast-path, certificate-retaining atomic-unit QuickXplain, and analytical fallback when rem < ceil(log2(max(2,|U|)))+1"
 
 research_questions:
   - "RQ1 (Queue Governance Effectiveness & Small-Model Lift): On BulkPR-Bench (18 repos, 581 PRs, 7 relation families), how much does HyperMerge improve Relational Delivery Score (RDS), Global Safety-Gated Yield (Global-SGY), CriticalRecall, and Exact Completion over deterministic CI queues and generic frontier-LLM agent scaffolds—and can a single-GPU open-weight 14B/32B model with HyperMerge outperform frontier closed models running unconstrained?"
@@ -57,7 +57,7 @@ evaluation_metrics:
 gates:
   gate1_topic_approved: true
   gate2_dry_run_approved: true
-  gate3_pdf_verified: false
+  gate3_pdf_verified: true
   gate4_interview_prep_done: false
 
 links:
@@ -70,4 +70,7 @@ next_actions:
   - "[DONE] P2/P4 Clean-Room HyperMerge v3 全量实测（Colab A100-SXM4-40GB BF16 Qwen2.5-Coder-14B-Instruct，324 局 0 报错 + 900 次等预算 CI 扫描 + 10,000 次配对 Bootstrap/Wilcoxon 检验，Cell 5 自动释放 GPU）"
   - "[DONE] 彻底修复自我质疑暴露的 7 项方法学缺陷：纯净 Prompt + 严格零前瞻 + QuickXplain CDCL (CIQ 30.5/27.7 低于 FIFO 32.3) + 4 原型 MergeStorm v3 + L1 切片因果消融 (5.69× 省 Token, +4.20 pp p=0.007) + 同权重 14B 基线 (18.5%) + 13 页零错误零警告零 Overfull PDF"
   - "[DONE] v4 CPU 升级与 32B 缩放准备（Gate 2 就绪，0 付费 GPU 消耗）：全 18 仓 3 语言（Python/Go/TypeScript）Tree-sitter L1.5 调用图（TS DirectRec +8.62 pp / HidClus +26.31 pp，总剪枝 92.35%）+ 公平预算自适应 L4 CDCL（修复 B=0 边界；1,080 局 100% 满足 CIQ<=B 且 0 拒绝；B=32 Core 57.90% vs FIFO 47.77% p=0.0191；B=inf CIQ 降至 26.6/24.8）+ notebooks/colab_v4_scaling_runner.ipynb（32B AWQ + 同模型 llm_direct_generic 基线，90/90 CPU dry-run 0 报错）"
-  - "Gate 2 等待用户拍板：确认后推送并在 Colab A100-40GB 运行 notebooks/colab_v4_scaling_runner.ipynb（Qwen2.5-Coder-32B-Instruct-AWQ），实测回填后再更新正文"
+  - "[DONE] v4 全量单卡 Tesla T4 (14.6 GB, 4-bit AWQ Qwen2.5-Coder-14B-Instruct-AWQ) 实测完成（162/162 局 0 行报错，Cell 5 自动释放 GPU）+ 1,080 局离线等预算回放（100% 满足 CIQ<=B 且 0 拒绝）：Core 63.36% RDS / 48.53% HidRDS (16.5× CI-FP) / 4.06% SGY (sqlc 73.1%-88.5%) / 23.44 CIQ (p<=0.044 vs 全基线; CIQ vs v3 降 7.06 p=0.0095)，Unsliced 65.46% RDS / 4.91% SGY / 22.72 CIQ (p<=0.007)，Full 61.93% RDS / 21.33 CIQ (11/98 探针证实)；B=32 明确反超 FIFO (+10.51 pp p=0.030)"
+  - "[DONE] 重绘全部 5 张 300-DPI 矢量图与 5 张自动直出 booktabs 表（含 tab5_budget_sweep），重写并编译 15 页零报错零 Overfull 零 em-dash 终稿 PDF (manuscript/main.pdf)，15/15 页逐页视觉 QA 通过"
+  - "[DONE] Gate 3 批准并发布（2026-12-12）：更新论文作者块（Kangqi Jiang）与 README.md（v4 完整数据），推送至 GitHub BlankShuvi/neuro-symbolic-pr-queue main，并打包经独立 AutoTeX pdflatex×2 校验通过的 manuscript/arxiv_submission_v4.tar.gz"
+  - "待办（L1 投稿 / Gate 4）：用户手动上传 manuscript/arxiv_submission_v4.tar.gz 至 arXiv（cs.SE / cs.AI），并推进 Gate 4 面试逻辑演练（可选后续在 A100-40GB 补跑 32B-AWQ 缩放实验）"

@@ -142,3 +142,60 @@
 - 4 张零 Overfull 自动生成 `booktabs` 表：[tab1_phase0_l1.tex](./manuscript/tables/tab1_phase0_l1.tex)、[tab2_bulkpr_main.tex](./manuscript/tables/tab2_bulkpr_main.tex)、[tab3_mergestorm_scaling.tex](./manuscript/tables/tab3_mergestorm_scaling.tex)、[tab4_language_breakdown.tex](./manuscript/tables/tab4_language_breakdown.tex)
 - 28 篇 MCP 核验 BibTeX（新增 Junker 2004 AAAI QuickXplain）：[references.bib](./manuscript/references.bib)
 - 13 页零报错、零警告、零 Overfull、零 em-dash、零 AI 味终稿 PDF：[main.pdf](./manuscript/main.pdf)（源码 [main.tex](./manuscript/main.tex)）
+
+
+---
+
+## P4 **HyperMerge v4** 终版实测（2026-12-11，Tesla T4 14.6 GB，4-bit AWQ，162/162 局 0 行报错 + 1,080 局等预算回放）
+
+> 在 v3 基础上完成 3 项严格通用架构升级：① **统一三语言 Tree-sitter L1.5**（Python `ast` + `tree-sitter-go` + `tree-sitter-typescript` 含递归 barrel re-export 解析，零仓专属规则）；② **对称预算自适应 L4 CDCL**（修复 `B=0` 边界、新增 degree-0 隔离 PR 单查询快路径、QuickXplain 零额外查询安全证书保留、分析型预算阈值 `rem < ceil(log2(max(2, |U|))) + 1` 退回贪心验证，对称应用于全部 CDCL 基线）；③ **单卡消费级 Tesla T4 (14.6 GB) 4-bit AWQ 实测**（`Qwen/Qwen2.5-Coder-14B-Instruct-AWQ`，`--quantization awq --dtype half --max-model-len 12288 --enforce-eager`，Cell 5 自动 `runtime.unassign()` 释放 GPU）。
+
+- **唯一数据真源（严禁与 v3 BF16 混淆）**：
+  - `v4` 全量原始日志（162 行 = 18 仓 × 9 臂，0 行级报错，3/3,254 = 0.092% 单次调用 JSON 格式错误全部位于 `packaging`）：[qwen2.5_coder_14b_instruct_awq_v4_results.jsonl](./data/qwen2.5_coder_14b_instruct_awq_v4_results.jsonl)
+  - `v4` 3 语言 Tree-sitter Phase-0 实测：[phase0_results_v4.json](./data/phase0_results_v4.json)
+  - `v4` 离线等预算 Public-CI 扫描（1,080 局，972/972 有限预算 100% 满足 `CIQ <= B` 且 0 拒绝）：[ci_budget_sweep_v4_14b_awq.json](./data/ci_budget_sweep_v4_14b_awq.json)
+  - `v4` 等预算配对检验：[paired_stats_v4_14b_awq.json](./data/paired_stats_v4_14b_awq.json)
+  - `v4` 在线 18 仓全量配对统计 + 三语言 `v3` vs `v4` 拆解：[online_stats_v4_14b_awq.json](./data/online_stats_v4_14b_awq.json)
+  - `v3` 保存图 + `v4` 自适应 L4 消融对照（剥离 L4 贡献）：[ci_budget_sweep_v4_adaptive_on_v3graph.json](./data/ci_budget_sweep_v4_adaptive_on_v3graph.json)
+
+### 发现 12（Phase-0 v4）：统一 3 语言 Tree-sitter L1.5 无边爆炸、全面拉升 Go/Python/TypeScript 召回
+- **全 18 仓（9,088 候选对）**：保留 **695 对（剪枝 92.35%，在线建图 129.2 ms）**，直接召回 **85.86%**、簇召回 **92.42%**（`depends_on` 100.0% 簇 / 98.77% 直接）、隐藏直接召回 **65.00%**、隐藏簇召回 **80.00%**（盲区 38 → 28）。
+- **分语言提升（Diff-Only L1 Core → v4 3-Lang Tree-sitter L1.5）**：
+  - **TypeScript（5 仓）**：直接召回 `70.69% → 79.31%`（**+8.62 pp**）、簇召回 `75.86% → 89.66%`（**+13.80 pp**）、隐藏直接 `31.58% → 42.11%`（+10.53 pp）、隐藏簇 `42.11% → 68.42%`（**+26.31 pp**），仍剪枝 **93.35%**（165 边）；
+  - **Python（8 仓）**：直接召回 `82.56% → 88.37%`、簇召回 `86.05% → 93.02%`、隐藏直接 `65.22% → 82.61%`、隐藏簇 `73.91% → 86.96%`（剪枝 90.58%，377 边）；
+  - **Go（5 仓）**：簇召回 `92.59% → 94.44%`、隐藏簇 `77.78% → 83.33%`（剪枝 94.13%，153 边）。
+
+### 发现 13（Track 1 v4 14B-AWQ on Tesla T4，18 仓 × 9 臂）：单卡消费级 T4 实现 63.36%–65.46% RDS、48.53% Hidden RDS（16.5× CI-FP）、解锁 4.06%–4.91% Global-SGY，且 CI 查询降至 21.33–23.44
+| 同环境方法（`v4`, `bulkpr.rolling`, 4-bit AWQ 14B on T4） | Macro RDS (%) | 配对 $\Delta$ & Wilcoxon $p$（相对 Core） | Hidden RDS (%) | Global-SGY (%) | HV (↓) | CIQ (↓) | Probes (c/e) | 均耗 Tokens/仓 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `LLM-Direct (Same 14B-AWQ)` | 18.49 | $-44.87$ ($p<0.001$, 18W/0T/0L) | 0.00 | 0.85 | 1 | 0.00 | -- | 8,188 |
+| `HyperMerge w/o L4 CDCL` | 26.36 | $-37.00$ ($p<0.001$, 16W/2T/0L) | 7.60 | 0.85 | 4 | 0.00 | 12/94 | 64,229 |
+| `FIFO (Merge-Queue)` | 47.77 | $-15.58$ ($p=0.004$, 13W/2T/3L) | 5.39 | 0.00 | 61 | 32.28 | -- | 0 |
+| `File-Overlap + Adap. L4` | 51.34 | $-12.02$ ($p=0.017$, 12W/1T/5L) | 13.24 | 0.00 | 54 | 50.17 | -- | 0 |
+| `CI-Fixedpoint` | 53.13 | $-10.23$ ($p=0.024$, 11W/2T/5L) | 2.94 | 0.00 | 63 | 46.28 | -- | 0 |
+| `L1.5+L3+L4 (Zero-LLM)` | 53.90 | $-9.45$ ($p=0.044$, 12W/1T/5L) | 2.94 | 0.00 | 62 | 47.33 | -- | 0 |
+| **`HyperMerge-Full (+Cert. Probes)`** | **61.93** | $-1.43$ ($p=0.109$, 0W/15T/3L) | **43.63** | **4.06** | 38 | **21.33** | **11/98** | 78,760 |
+| **`HyperMerge-Core (Sliced)`** | **63.36** | *ref.* | **48.53** | **4.06** | **37** | **23.44** | -- | **63,089** |
+| **`HyperMerge-Unsliced`** | **65.46** | $+2.10$ ($p=0.441$, 7W/8T/3L) | **44.61** | **4.91** | 39 | **22.72** | -- | 67,167 |
+
+- **CI 效率再降 23%**：相比 v3 BF16 Core（30.50 CIQ），v4 Core 将平均 Public-CI 查询压低至 **23.44**（$-7.06$, $p=0.0095$, 14/18 仓更少；较 `FIFO` 32.28 降 27.4% $p=0.035$，较 `CI-Fixedpoint` 46.28 降 **49.3%** $p<0.001$）；`Full` 压至 **21.33**（较 `CI-FP` 降 **53.9%** $p<0.001$），`attrs` 与 `networkx` 均仅需 **2 次 CI 查询**收敛！
+- **解锁非零 Track 1 Global-SGY（`sqlc` 机制）**：Go Tree-sitter L1.5 使 `sqlc` 候选边从 23 增至 41（仍剪枝 92.2%），L2 全数捕获 3/3 隐藏冲突（`HV=0`, `HidRDS=100%`），`Unsliced` 达 **96.67% RDS / 88.46% Global-SGY**（8 CIQ），`Core` 达 **83.33% RDS / 73.08% SGY**，`Full` 达 76.67% RDS / **73.08% SGY**，拉动 18 仓均值升至 **4.06%–4.91%**（全部非 LLM 基线 0.00%）。
+- **分语言对照（v3 BF16 → v4 4-bit AWQ）**：
+  - **Go（5 仓）**：`Core` `71.56% → 79.72%`（+8.16 pp, HidRDS 75.0%, CIQ `33.0 → 20.0`, SGY 14.6%），`Unsliced` **81.50%**（18.4 CIQ, 17.7% SGY）；
+  - **Python（8 仓）**：`Core` `56.25% → 55.90%`（HidRDS `35.12% → 41.07%`, CIQ `28.75 → 24.12`），`Unsliced` **57.01%**；
+  - **TypeScript（5 仓）**：`Unsliced` `60.92% → 62.92%`（HidRDS 37.5%, CIQ 23.8, HV 8），`Core` 58.92%（CIQ `30.8 → 25.8`）。
+- **诚实消融（`Unsliced` vs `Core` vs `Full`）**：在精简真实 BulkPR diff 上，`Core` 切片仅省 6.9% 输入 Token（`62.6K → 58.2K`, $p=0.0002$），但取得**最高 Hidden RDS（48.53% vs 44.61%）与最低 HV（37 vs 39）**；`Unsliced` 在紧凑新文件上避免少量保守误拒而高 $+2.10$\,pp RDS（$p=0.441$ 不显著）。在 Track 2 膨胀 AI Diff（$3\times\text{--}10\times$，BF16）下切片则具有决定性收益（5.69× 省 Token, $+4.20$\,pp $p=0.007$）。
+
+### 发现 14（v4 离线等预算扫描，1,080/1,080 局 100% 满足 `CIQ <= B` 且 0 拒绝）
+- **$B=0$**：全部 6 个 CI 门控臂严格齐平 **19.05% RDS / 0.0 CIQ**（彻底修复 v3 的 $B=0$ 免费检查边界）。
+- **$B=8$**：`Full` **36.76%**（7.3 CIQ）与 `Core` **36.21%**（7.3 CIQ）追平/略超 `FIFO`/`CI-FP`（36.29%, 8.0 CIQ, $p=0.72$/$0.80$）。
+- **$B=16$**：`Core` 44.58% / `Full` 44.61%（12.8 CIQ）距 `FIFO`（46.11%, 16.0 CIQ, $p=0.76$）仅 1.5 pp，且领先 `Zero-LLM`（27.23%）**+17.35 pp ($p=0.023$)**、Hidden RDS 反超 `FIFO` +3.92 pp。
+- **$B=24$**（诚实低预算区间）：`FIFO` 因截断早停暂时冲高至 53.42%（24.0 CIQ，至 $B=32$ 回落至 47.77%），`Core` 达 50.19%（17.1 CIQ, 9W/1T/8L, $p=0.586$）。
+- **$B=32$（明确反超拐点）**：`Full` **58.28%**（19.8 CIQ）显著超越 `FIFO`/`CI-FP`（47.77%, 32.0 CIQ）**+10.51 pp ($p=0.0299$, 13W/2T/3L)**，`Core` **57.52%**（20.4 CIQ）领先 `FIFO` +9.74 pp（$p=0.055$; Hidden RDS +38.24 pp $p=0.002$）并显著领先 `Zero-LLM`（39.30%, $+18.21$\,pp $p=0.0065$）。
+- **$B=48$ 与 $B=64/\infty$**：`Full` 于 $B=48$ 饱和在 **61.06%**（21.8 CIQ），`Core` 于 $B=64$ 饱和在 **62.49%**（23.8 CIQ；14/18 仓与在线 Linux 比特一致，2 仓等基数 HiGHS 平局打破差异导致 $-0.87$\,pp）。
+
+### 终稿直出产物（v4 定稿，待 Gate 3 拍板）
+- 5 张 300-DPI 零遮挡矢量 PDF/PNG 图：[fig1_architecture.pdf](./figures/fig1_architecture.pdf)、[fig2_phase0_l1_pareto.pdf](./figures/fig2_phase0_l1_pareto.pdf)、[fig3_bulkpr_main_comparison.pdf](./figures/fig3_bulkpr_main_comparison.pdf)、[fig4_mergestorm_scaling_bloat.pdf](./figures/fig4_mergestorm_scaling_bloat.pdf)、[fig5_ablation_and_probes.pdf](./figures/fig5_ablation_and_probes.pdf)
+- 5 张全自动直出 `booktabs` 表：[tab1_phase0_l1.tex](./manuscript/tables/tab1_phase0_l1.tex)、[tab2_bulkpr_main.tex](./manuscript/tables/tab2_bulkpr_main.tex)、[tab3_mergestorm_scaling.tex](./manuscript/tables/tab3_mergestorm_scaling.tex)、[tab4_language_breakdown.tex](./manuscript/tables/tab4_language_breakdown.tex)、[tab5_budget_sweep.tex](./manuscript/tables/tab5_budget_sweep.tex)
+- 28 篇 MCP 核验 BibTeX（含 AWQ 与 QuickXplain）：[references.bib](./manuscript/references.bib)
+- 终稿源码与编译 PDF：[main.tex](./manuscript/main.tex)、[main.pdf](./manuscript/main.pdf)

@@ -1,16 +1,16 @@
 \begin{table*}[t]
 \centering
-\caption{Language-stratified performance on \textsc{BulkPR-Bench} v1.0.1 (\textsc{HyperMerge} v3, BF16 14B). \textsc{HyperMerge-Core} outperforms all deterministic and same-model baselines across all three languages while requiring fewer public-CI queries than \textsc{CI-Fixedpoint} and \textsc{Zero-LLM} in every language bucket.}
+\caption{Language-stratified \textsc{BulkPR-Bench} comparison separating \textbf{v3} (\texttt{Qwen2.5-Coder-14B-Instruct}, BF16, Python-only L1.5, original L4) from \textbf{v4} (\texttt{Qwen2.5-Coder-14B-Instruct-AWQ}, 4-bit AWQ, unified 3-language Tree-sitter L1.5, symmetric Budget-Adaptive L4). Unified Go Tree-sitter L1.5 lifts Go \textsc{Core} by $+8.2$\,pp RDS ($+21.7$\,pp Hidden RDS) and unlocks 14.6\%--17.7\% Go Global-SGY (\texttt{sqlc}: 73.1\%--88.5\%) while cutting CI queries across every language bucket.}
 \label{tab:lang_breakdown}
 \small
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lcrrrrrrr}
 \toprule
-Language & Repos & Same-14B & CI-FP (CIQ) & Zero-LLM (CIQ) & HM-Core (CIQ) & HM-Full (CIQ) & HM Hidden & Probes (c/e) \\
+Language & Repos & CI-FP (CIQ) & v3 Core BF16 (Hid./CIQ) & v4 Zero-LLM (CIQ) & v4 Core AWQ (Hid./CIQ) & v4 Unsliced AWQ (Hid./CIQ) & v4 Full AWQ (CIQ) & v4 SGY (Core/Uns.) \\
 \midrule
-Go & 5 & 28.4\% & 59.1\% (47.4) & 58.9\% (44.2) & \textbf{71.6\%} (33.0) & 71.6\% (30.2) & 53.3\% & -- \\
-Python & 8 & 12.8\% & 49.3\% (42.9) & 52.5\% (55.0) & \textbf{56.3\%} (28.8) & 55.0\% (28.8) & 35.1\% & 18/89 \\
-TypeScript & 5 & 17.7\% & 53.3\% (50.6) & 51.2\% (49.4) & \textbf{60.9\%} (30.8) & 59.1\% (23.6) & 34.2\% & -- \\
+Go & 5 & 59.1\% (47.4) & 71.6\% (53.3/33.0) & 60.9\% (37.6) & \textbf{79.7\%} (75.0/20.0) & \textbf{81.5\%} (70.0/18.4) & 78.4\% (17.6) & 14.6\% / 17.7\% \\
+Python & 8 & 49.3\% (42.9) & 56.2\% (35.1/28.8) & 51.2\% (54.0) & \textbf{55.9\%} (41.1/24.1) & \textbf{57.0\%} (31.6/24.8) & 54.6\% (23.6) & 0.0\% / 0.0\% \\
+TypeScript & 5 & 53.2\% (50.6) & 60.9\% (34.2/30.8) & 51.2\% (46.4) & \textbf{58.9\%} (32.5/25.8) & \textbf{62.9\%} (37.5/23.8) & 57.1\% (21.4) & 0.0\% / 0.0\% \\
 \bottomrule
 \end{tabular}%
 }

@@ -1,4 +1,4 @@
-\begin{thebibliography}{27}
+\begin{thebibliography}{28}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
@@ -81,6 +81,11 @@ Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu, 
 Hanmin Li, Yury Demidovich, and Peter Richtárik.
 \newblock Parallel ai agent collaboration as graph-structured distributed block optimization, 2026.
 \newblock URL \url{https://arxiv.org/abs/2610.30074}.
+
+\bibitem[Lin et~al.(2023)Lin, Tang, Tang, Yang, Chen, Wang, Xiao, Dang, Gan, and Han]{lin2023awq}
+Ji~Lin, Jiaming Tang, Haotian Tang, Shang Yang, Wei-Ming Chen, Wei-Chen Wang, Guangxuan Xiao, Xingyu Dang, Chuang Gan, and Song Han.
+\newblock Awq: Activation-aware weight quantization for llm compression and acceleration, 2023.
+\newblock URL \url{https://arxiv.org/abs/2306.00978}.
 
 \bibitem[Lira et~al.(2025)Lira, Borba, Bonifácio, and e~Matheus~barbosa]{lira2025reffilter}
 Victor Lira, Paulo Borba, Rodrigo Bonifácio, and Galileu~Santos e~Matheus~barbosa.

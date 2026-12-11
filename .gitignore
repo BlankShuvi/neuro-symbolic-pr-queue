@@ -15,3 +15,12 @@ venv/
 # External benchmark clones and temporary sandboxes
 data/external/
 data/sandboxes/
+
+# arXiv packaging tarballs & temporary LaTeX build outputs (keep main.bbl and main.pdf)
+manuscript/arxiv_submission*.tar.gz
+manuscript/*.aux
+manuscript/*.blg
+manuscript/*.fdb_latexmk
+manuscript/*.fls
+manuscript/*.log
+manuscript/*.out

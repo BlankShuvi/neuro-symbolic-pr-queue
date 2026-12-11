@@ -2,6 +2,17 @@
 
 > 按时间倒序记录关键决策、实验批次、Colab 运行记录、踩坑与修复，方便跨会话秒级回溯。
 
+## 2026-12-11 — **HyperMerge v4** 单卡 Tesla T4 (4-bit AWQ) 全量 162 局实测 + 1,080 局等预算回放 + 终稿重写与逐页 QA（Gate 3 就绪！）
+- **架构升级与严格通用性红线**：
+  1. 扩展 [fetch_snapshots.py](./src/fetch_snapshots.py) 与 [l15_repo_callgraph.py](./src/l15_repo_callgraph.py) 为**统一 3 语言 Tree-sitter L1.5**（Python `ast` + `tree-sitter-go` + `tree-sitter-typescript` 含递归 `export * from` / `export {...} from` barrel 解析，零仓专属规则），全 18 仓剪枝 **92.35%**、簇召回 **92.42%**、隐藏簇召回 **80.00%**（TS 隐藏簇 +26.31 pp、直接 +8.62 pp）。
+  2. 升级 [l3_hypergraph_solver.py](./src/l3_hypergraph_solver.py) 为**对称预算自适应 L4 CDCL**：统一 `B=0` 返回 `[]` 契约 + degree-0 隔离 PR 单查询快路径 + QuickXplain 零额外查询安全证书保留 + 分析型阈值 `rem < ceil(log2(max(2, |U|))) + 1` 退回贪心验证，对称赋能全部 CDCL 基线（含 `file_overlap`、`l1_l3_l4_zero_llm`、`hypermerge_core`、`hypermerge_full`、`hypermerge_unsliced`）。
+  3. 针对 Colab A100/H100 紧缺适配 Tesla T4（14.6 GB VRAM, Turing `sm_75`）：在 [colab_v4_scaling_runner.ipynb](./notebooks/colab_v4_scaling_runner.ipynb) 启用 `Qwen/Qwen2.5-Coder-14B-Instruct-AWQ`（`--quantization awq --dtype half --max-model-len 12288 --enforce-eager`）跑满 **162/162** 局（18 仓 × 9 臂，含同权重 14B-AWQ `llm_direct_generic`，0 行级报错，3/3,254 = 0.092% 单次调用 JSON 错全部位于 `packaging`），Cell 5 自动 `runtime.unassign()` 释放 GPU。
+- **v4 数据入库、等预算回放与统计直出**：
+  - 原始数据与统计：[qwen2.5_coder_14b_instruct_awq_v4_results.jsonl](./data/qwen2.5_coder_14b_instruct_awq_v4_results.jsonl)、[ci_budget_sweep_v4_14b_awq.json](./data/ci_budget_sweep_v4_14b_awq.json)、[paired_stats_v4_14b_awq.json](./data/paired_stats_v4_14b_awq.json)、[online_stats_v4_14b_awq.json](./data/online_stats_v4_14b_awq.json)（保留全部 v3 原始日志原封不动，严格区分 `4-bit AWQ T4` 与 `BF16 A100`）。
+  - **BulkPR-Bench v4 战绩**：`HyperMerge-Core` **63.36% RDS / 48.53% Hidden RDS (16.5× CI-FP) / 4.06% SGY / 23.44 CIQ**（较 v3 Core 降 7.06 CIQ $p=0.0095$；全同环境基线显著胜出 $p \le 0.044$），`Unsliced` **65.46% RDS / 44.61% HidRDS / 4.91% SGY / 22.72 CIQ**（$p \le 0.007$），`Full` **61.93% RDS / 21.33 CIQ**（11/98 Python 探针证实）；Go 均分飙升至 **79.7%–81.5%**，`sqlc` 借 Go Tree-sitter L1.5 解锁 **73.08%–88.46% Global-SGY**（`HV=0`）。
+  - **等预算回放**：1,080/1,080 局严格满足 `CIQ <= B` 且 0 拒绝，$B=0$ 六臂齐平 19.05%，$B=8$ 追平 FIFO（36.8%/36.2% vs 36.3%），$B=32$ 明确反超（`Full` 58.28% vs FIFO 47.77%, $+10.51$\,pp $p=0.0299$）。
+- **图表重绘、终稿重写与逐页视觉 QA**：更新 [analyze_and_plot.py](./src/analyze_and_plot.py) 直出 5 张 300-DPI 零遮挡矢量图与 5 张 `booktabs` 表（新增 `tab5_budget_sweep.tex`），重写 [main.tex](./manuscript/main.tex) 完整呈现 v4 + v3 精度对照 + MergeStorm v3，停在 **Gate 3** 等待用户拍板（未执行 `git commit`/`git push`）。
+
 ## 2026-12-11 — 自我质疑审计 + Plan A Clean-Room **HyperMerge v3** 全量重跑（A100 BF16 324 局）与 13 页无懈可击终稿定稿（Gate 3 就绪！）
 - **严苛自我质疑（发现并彻底修复全部 7 项方法学缺陷）**：
   1. 去除 L2 Prompt 中全部与 BulkPR 相关的词典提示，改写为 100% 领域无关 Clean-Room 验证 Prompt；

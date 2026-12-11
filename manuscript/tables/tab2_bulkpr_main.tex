@@ -1,24 +1,29 @@
 \begin{table*}[t]
 \centering
-\caption{Main evaluation on official \textsc{BulkPR-Bench} v1.0.1 (all 18 real repositories, buffered $K=32$, $B=4$, $T=16$). Top and middle blocks compare all methods under the \textbf{identical offline \texttt{bulkpr.rolling} environment} with strict zero-lookahead visibility and BF16 \texttt{Qwen2.5-Coder-14B-Instruct} (A100, 0 errors). Paired $\Delta$ and Wilcoxon $p$-values compare \textsc{HyperMerge-Core} against each same-environment row. Bottom block lists published Docker-scaffold commercial models~\cite{xiong2026bulkprbench} (Table~3) strictly as non-equivalent reference scale.}
+\caption{Main Track~1 evaluation on official \textsc{BulkPR-Bench} v1.0.1 (all 18 real repositories, buffered $K=32$, $B_{\text{buf}}=4$, $T=16$, strict zero-lookahead \texttt{bulkpr.rolling}). Primary blocks evaluate all nine arms identically using \textbf{v4} (unified 3-language Tree-sitter L1.5, symmetric Budget-Adaptive L4, \texttt{Qwen2.5-Coder-14B-Instruct-AWQ} 4-bit AWQ on Tesla~T4; 162/162 clean runs, 0 row errors, 3/3{,}254 single-call JSON errors). Paired $\Delta$ and two-sided Wilcoxon $p$-values compare \textsc{HyperMerge-Core} (v4) against each row. Separate reference blocks report \textbf{v3} (\texttt{Qwen2.5-Coder-14B-Instruct}, BF16 on A100, Python-only L1.5, original L4) and non-equivalent published 150-turn Docker agents~\cite{xiong2026bulkprbench}.}
 \label{tab:bulkpr_main}
 \small
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lrrrrrrrr}
 \toprule
-Method / Model & RDS (\%) & Paired $\Delta$ ($p$) & Hidden RDS & SGY (\%) & HV ($\downarrow$) & CI Queries ($\downarrow$) & Probes (c/e) & Tokens / Repo \\
+Method / Configuration (Precision) & RDS (\%) & Paired $\Delta$ ($p$) & Hid.\ RDS & SGY (\%) & HV ($\downarrow$) & CIQ ($\downarrow$) & Probes (c/e) & Tokens / Repo \\
 \midrule
-\multicolumn{9}{l}{\textit{Same-Environment Offline Baselines (Zero-Lookahead \texttt{bulkpr.rolling}, 0 or Same-14B LLM)}} \\
-LLM-Direct (Same 14B) & 18.49 & $-43.3$ (<0.001) & 0.00\% & 0.85 & 1 & 0.0 & -- & 8,188 \\
-FIFO (Merge-Queue) & 47.77 & $-14.0$ (0.003) & 5.39\% & 0.00 & 61 & 32.3 & -- & 0 \\
-File-Overlap + QuickXplain & 51.60 & $-10.2$ (0.015) & 13.24\% & 0.00 & 54 & 58.9 & -- & 0 \\
-CI-Fixedpoint & 53.13 & $-8.7$ (0.029) & 2.94\% & 0.00 & 63 & 46.3 & -- & 0 \\
-L1+L3+L4 (Zero-LLM) & 53.90 & $-7.9$ (0.041) & 2.94\% & 0.00 & 62 & 50.4 & -- & 0 \\
+\multicolumn{9}{l}{\textit{v4 Same-Environment Baselines (\texttt{bulkpr.rolling}, Symmetric Adaptive L4, 0 or Same-Weight 14B 4-bit AWQ)}} \\
+LLM-Direct (Same 14B-AWQ) & 18.49 & $-44.87$ (<0.001) & 0.00\% & 0.85 & 1 & 0.00 & -- & 8,188 \\
+FIFO (Merge-Queue) & 47.77 & $-15.58$ (0.004) & 5.39\% & 0.00 & 61 & 32.28 & -- & 0 \\
+File-Overlap + Adap. L4 & 51.34 & $-12.02$ (0.017) & 13.24\% & 0.00 & 54 & 50.17 & -- & 0 \\
+CI-Fixedpoint & 53.13 & $-10.23$ (0.024) & 2.94\% & 0.00 & 63 & 46.28 & -- & 0 \\
+L1.5+L3+L4 (Zero-LLM) & 53.90 & $-9.45$ (0.044) & 2.94\% & 0.00 & 62 & 47.33 & -- & 0 \\
 \midrule
-\multicolumn{9}{l}{\textit{\textsc{HyperMerge} v3 (Clean-Room Generic Prompt, L1-Sliced, QuickXplain CDCL, BF16 \texttt{Qwen2.5-Coder-14B})}} \\
-HyperMerge w/o L4 CDCL & 19.05 & $-42.8$ (<0.001) & 0.00\% & 0.63 & 0 & 0.0 & 19/84 & 65,808 \\
-\textbf{HyperMerge-Full (+Cert. Probes)} & 60.74 & $-1.1$ (0.180) & 37.25\% & 0.00 & 42 & 27.7 & 18/89 & 81,545 \\
-\textbf{HyperMerge-Core (Ours)} & 61.80 & \textit{ref.} & 40.20\% & 0.00 & 41 & 30.5 & -- & 64,892 \\
+\multicolumn{9}{l}{\textit{\textsc{HyperMerge} v4 (3-Lang Tree-sitter L1.5 + Adaptive L4, \texttt{Qwen2.5-Coder-14B-Instruct-AWQ} 4-bit AWQ, T4)}} \\
+HyperMerge w/o L4 CDCL & 26.36 & $-37.00$ (<0.001) & 7.60\% & 0.85 & 4 & 0.00 & 12/94 & 64,229 \\
+\textbf{HyperMerge-Full (+Cert. Probes)} & 61.93 & $-1.43$ (0.109) & 43.63\% & 4.06 & 38 & 21.33 & 11/98 & 78,760 \\
+\textbf{HyperMerge-Core (Sliced)} & 63.36 & \textit{ref.} & 48.53\% & 4.06 & 37 & 23.44 & -- & 63,089 \\
+\textbf{HyperMerge-Unsliced} & 65.46 & $+2.10$ (0.441) & 44.61\% & 4.91 & 39 & 22.72 & -- & 67,167 \\
+\midrule
+\multicolumn{9}{l}{\textit{v3 Precision \& Component Reference (\texttt{Qwen2.5-Coder-14B-Instruct}, BF16 on A100, Py-Only L1.5, Orig.\ L4)}} \\
+v3 HyperMerge-Full (14B-BF16, A100) & 60.74 & -- & 37.25\% & 0.00 & 42 & 27.72 & 18/89 & 81,545 \\
+v3 HyperMerge-Core (14B-BF16, A100) & 61.80 & -- & 40.20\% & 0.00 & 41 & 30.50 & -- & 64,892 \\
 \midrule
 \multicolumn{9}{l}{\textit{Published Non-Equivalent Reference Scale: 150-Turn Commercial Docker Agents~\cite{xiong2026bulkprbench} (Not Apples-to-Apples)$^\dagger$}} \\
 Claude-Opus-4.8 (Docker, 150-turn) & 66.6 & -- & -- & 5.6 & -- & Docker & -- & multi-M \\
@@ -28,7 +33,8 @@ Kimi-K3 (Docker, 150-turn) & 49.4 & -- & -- & 5.3 & -- & Docker & -- & multi-M \
 Qwen3.7-Max (Docker, 150-turn) & 47.2 & -- & -- & 0.1 & -- & Docker & -- & multi-M \\
 DeepSeek-V4-Pro (Docker, 150-turn) & 40.9 & -- & -- & 0.3 & -- & Docker & -- & multi-M \\
 \bottomrule
-\multicolumn{9}{l}{\footnotesize $^\dagger$Published commercial LLMs execute real repository builds inside Docker over up to 150 agent turns without the offline \texttt{public\_ci} oracle; shown only for benchmark difficulty context.}
 \end{tabular}%
 }
+\par\vspace{3pt}
+\begin{minipage}{\textwidth}\footnotesize $^\dagger$Published commercial models execute real repository builds inside Docker over up to 150 turns without the offline \texttt{public\_ci} oracle; shown strictly as benchmark difficulty context.\end{minipage}
 \end{table*}
