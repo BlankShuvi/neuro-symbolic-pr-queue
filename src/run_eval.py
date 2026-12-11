@@ -1,20 +1,22 @@
 """
-Unified Resumable Evaluation Runner for Paper 03 (HyperMerge).
+Unified Resumable Zero-Lookahead Evaluation Runner for Paper 03 (HyperMerge v3).
 
-Follows all Colab Ultra Playbook rules:
-  1. `--dry-run`: runs 5 instances on free CPU with zero GPU/API cost before any A100 run.
-  2. JSONL incremental flush + automatic resume skipping completed `(track, sample_id, model, arm, seed)`.
-  3. Supports Track 1 (`bulkpr`: BulkPR-Bench v1.0.1 official repos & official RDS/Global-SGY scorer)
-     and Track 2 (`mergestorm`: contamination-free scaling K in {4..64} & AI diff-bloat 1x..10x).
-  4. Clean ablation arms:
-       - `fifo`: deterministic arrival-order public-CI queue
-       - `ci_fixedpoint`: iterative public-CI fixed-point baseline
-       - `file_overlap`: coarse file-overlap partitioning + MILP
-       - `l1_l3_l4_zero_llm`: L1 symbolic deps + L3 MILP + L4 CDCL (0 LLM tokens)
-       - `hypermerge_no_l1`: dense LLM baseline (ablation without L1 pruning)
-       - `hypermerge_no_probes`: L1/L1.5 + L2 static LLM classification + L3 MILP + L4 CDCL
-       - `hypermerge_no_cdcl`: L1/L1.5 + L2 + L3 MILP (open-loop, no L4 feedback)
-       - `hypermerge_full`: full 4-layer HyperMerge (L1/L1.5 + L2 + Probes + L3 MILP + L4 CDCL)
+Anti-Leakage & Scientific Integrity Guarantees:
+  1. Strict Online Visibility (Zero Lookahead): L1/L1.5 footprints, candidate edges,
+     L2 LLM edge audits, and singleton checks operate ONLY over PRs already revealed
+     in `ctx["available"] | ctx["merged"]` — unreleased future batches are never read.
+  2. Fair Same-Model Baseline (`llm_direct_generic`): Evaluates the exact same LLM weights
+     directly on visible PR diffs without L1/L2/L3/L4.
+  3. Causal Ablations:
+       - `fifo`, `ci_fixedpoint`, `file_overlap` (with fair QuickXplain CDCL), `l1_l3_l4_zero_llm`
+       - `llm_direct_generic` (same-model unconstrained baseline)
+       - `hypermerge_no_cdcl` (open-loop MILP without Layer 4 feedback)
+       - `hypermerge_unsliced` (L1/L1.5 + unsliced L2 + L3 + L4 — isolates AI diff-bloat cliff)
+       - `hypermerge_core` (L1/L1.5 + L1-sliced L2 + L3 + L4 QuickXplain CDCL)
+       - `hypermerge_full` (+ bidirectional certification-only probes + witness-gated singletons)
+  4. Saves predicted L2 constraints in JSONL to enable exact offline public-CI query budget
+     sensitivity sweeps (`budget in {8, 16, 32, 64, inf}`) without re-running the LLM.
+  5. `--dry-run` free-CPU smoke verification + disconnect-safe JSONL incremental resume.
 """
 
 from __future__ import annotations
@@ -43,9 +45,14 @@ from bulkpr.paper import rds as official_rds  # noqa: E402
 from bulkpr.paper.baselines import pool_gold  # noqa: E402
 from bulkpr.public.reference import load_public_pools  # noqa: E402
 
-from l1_symbolic_graph import CandidateEdge, build_symbolic_graph, extract_pool_footprints  # noqa: E402
-from l15_repo_callgraph import build_repo_aware_symbolic_graph, index_python_repo  # noqa: E402
-from l2_sparse_verifier import DryRunSymbolicBackend, LLMBackend, recover_relations_sparse  # noqa: E402
+from l1_symbolic_graph import CandidateEdge, PRFootprint, build_symbolic_graph, parse_pr_diff  # noqa: E402
+from l15_repo_callgraph import RepoCallGraph, build_repo_aware_symbolic_graph, index_python_repo  # noqa: E402
+from l2_sparse_verifier import (  # noqa: E402
+    DryRunSymbolicBackend,
+    LLMBackend,
+    plan_batch_direct_llm,
+    recover_relations_sparse,
+)
 from l3_hypergraph_solver import CDCLClauseLearner, solve_hypergraph_milp  # noqa: E402
 from mergestorm_gen import generate_mergestorm_instance  # noqa: E402
 
@@ -108,11 +115,11 @@ def evaluate_instance(
     snapshot_dir: Path | None = None,
     seed: int = 42,
     workers: int = 1,
+    ci_budget: int | None = None,
     meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run one governance arm on one PR-queue instance and score with official BulkPR metrics."""
+    """Run one governance arm with strict online visibility (zero lookahead) and official BulkPR scoring."""
     t0 = time.perf_counter()
-    # Reset per-instance usage counters
     usage_before = (
         backend.usage.input_tokens,
         backend.usage.output_tokens,
@@ -129,16 +136,26 @@ def evaluate_instance(
 
     diffs_dir = pool_dir / "diffs"
     diffs_paths = {p: diffs_dir / f"{p}.diff" for p in prs if (diffs_dir / f"{p}.diff").is_file()}
-    diffs_map = {p: path.read_text(encoding="utf-8", errors="replace") for p, path in diffs_paths.items()}
 
-    l1_edges_kept = 0
-    l1_pruning_rate = 0.0
+    # Pre-index public base repo AST once (base commit R0 is always public at t=0!)
+    repo_cg: RepoCallGraph | None = (
+        index_python_repo(snapshot_dir)
+        if (snapshot_dir is not None and snapshot_dir.is_dir() and arm not in ("fifo", "ci_fixedpoint", "file_overlap", "llm_direct_generic"))
+        else None
+    )
+
+    # Online incremental state — NEVER peeks at unreleased future batches
+    visible_diffs: dict[str, str] = {}
+    visible_fps: dict[str, PRFootprint] = {}
+    evaluated_edge_keys: set[tuple[str, str]] = set()
+    audited_singletons: set[str] = set()
+    all_pred_constraints: list[dict[str, Any]] = []
+    all_pred_must_hold: list[dict[str, Any]] = []
+    all_pred_ledger: list[dict[str, Any]] = []
     probes_executed = 0
     probes_confirmed = 0
-    pred_constraints: list[dict[str, Any]] = []
-    pred_must_hold: list[dict[str, Any]] = []
-    pred_ledger: list[dict[str, Any]] = []
-    learned_clauses = 0
+    final_l1_edges_kept = 0
+    learner = CDCLClauseLearner()
 
     if arm == "fifo":
         def policy(ctx: dict[str, Any]) -> dict[str, Any]:
@@ -164,79 +181,108 @@ def evaluate_instance(
                         changed = True
             return {"merge": keep, "defer": []}
 
+    elif arm == "llm_direct_generic":
+        def policy(ctx: dict[str, Any]) -> dict[str, Any]:
+            avail = list(ctx["available"])
+            merged = set(ctx["merged"])
+            for pid in avail:
+                if pid not in visible_diffs and pid in diffs_paths:
+                    visible_diffs[pid] = diffs_paths[pid].read_text(encoding="utf-8", errors="replace")
+            prop = plan_batch_direct_llm(avail, merged, visible_diffs, backend)
+            return {"merge": prop, "defer": []}
+
     else:
-        # Build symbolic candidate edges according to arm
-        fps = extract_pool_footprints(pool_dir)
-        if arm == "file_overlap":
-            edges = [
-                CandidateEdge(a, b, ["FILE_OVERLAP"], {"FILE_OVERLAP": sorted(fps[a].source_files & fps[b].source_files)})
-                for a, b in combinations(prs, 2)
-                if fps[a].source_files & fps[b].source_files
-            ]
-        elif arm == "hypermerge_no_l1":
-            # Dense ablation: all C(n,2) pairs (capped at 64 pairs during dry-run to stay fast)
-            all_pairs = list(combinations(prs, 2))
-            if isinstance(backend, DryRunSymbolicBackend):
-                all_pairs = all_pairs[:64]
-            edges = [CandidateEdge(a, b, ["DENSE_UNPRUNED"], {}) for a, b in all_pairs]
-        else:
-            if snapshot_dir is not None and snapshot_dir.is_dir():
-                cg = index_python_repo(snapshot_dir)
-                edges = build_repo_aware_symbolic_graph(fps, cg)
-            else:
-                edges = build_symbolic_graph(fps)
-
-        l1_edges_kept = len(edges)
-        l1_pruning_rate = round(100.0 * (1.0 - l1_edges_kept / possible_pairs), 2)
-
-        if arm == "l1_l3_l4_zero_llm":
-            pred_constraints = [
-                {"type": "depends_on", "source": e.directed_dep[0], "target": e.directed_dep[1]}
-                for e in edges
-                if e.directed_dep is not None
-            ]
-        elif arm == "file_overlap":
-            # Conservative file-level exclusion baseline (cannot merge two PRs touching same file)
-            pred_constraints = [{"type": "forbidden_set", "members": sorted([e.pr_a, e.pr_b])} for e in edges]
-        else:
-            l2 = recover_relations_sparse(
-                edges=edges,
-                diffs_map=diffs_map,
-                backend=backend,
-                diffs_paths=diffs_paths,
-                base_snapshot_dir=snapshot_dir,
-                enable_probes=(arm in ("hypermerge_full", "hypermerge_no_cdcl")),
-                check_singletons=(arm == "hypermerge_full"),
-                workers=workers,
-            )
-            pred_constraints = l2.constraints
-            pred_must_hold = l2.must_hold
-            pred_ledger = l2.relations_ledger
-            probes_executed = l2.probes_executed
-            probes_confirmed = l2.probes_confirmed_conflicts
-
-        pred_constraints = _remove_dep_cycles(pred_constraints)
         use_cdcl = arm != "hypermerge_no_cdcl"
-        learner = CDCLClauseLearner()
+        enable_probes = arm in ("hypermerge_full", "hypermerge_no_cdcl")
+        check_singletons = arm == "hypermerge_full"
+        enable_slicing = arm in ("hypermerge_core", "hypermerge_full", "hypermerge_no_cdcl")
+        needs_llm = arm not in ("file_overlap", "l1_l3_l4_zero_llm")
 
         def policy(ctx: dict[str, Any]) -> dict[str, Any]:
+            nonlocal probes_executed, probes_confirmed, final_l1_edges_kept
+            avail = list(ctx["available"])
+            merged = set(ctx["merged"])
+            seen_prs = sorted(set(avail) | merged)
+
+            # 1. Strictly load diffs & parse L1 footprints ONLY for newly revealed PRs
+            newly_revealed = [pid for pid in seen_prs if pid not in visible_fps]
+            for pid in newly_revealed:
+                dtxt = diffs_paths[pid].read_text(encoding="utf-8", errors="replace") if pid in diffs_paths else ""
+                visible_diffs[pid] = dtxt
+                visible_fps[pid] = parse_pr_diff(pid, dtxt)
+
+            # 2. Construct L1/L1.5 edges ONLY over currently visible PRs
+            if arm == "file_overlap":
+                cur_edges = [
+                    CandidateEdge(a, b, ["FILE_OVERLAP"], {"FILE_OVERLAP": sorted(visible_fps[a].source_files & visible_fps[b].source_files)})
+                    for a, b in combinations(seen_prs, 2)
+                    if visible_fps[a].source_files & visible_fps[b].source_files
+                ]
+            elif repo_cg is not None:
+                cur_edges = build_repo_aware_symbolic_graph(dict(visible_fps), repo_cg)
+            else:
+                cur_edges = build_symbolic_graph(dict(visible_fps))
+
+            final_l1_edges_kept = len(cur_edges)
+            new_edges = [e for e in cur_edges if (e.pr_a, e.pr_b) not in evaluated_edge_keys]
+            for e in new_edges:
+                evaluated_edge_keys.add((e.pr_a, e.pr_b))
+
+            # 3. Update predicted constraints incrementally ONLY on newly discovered edges / PRs
+            if arm == "l1_l3_l4_zero_llm":
+                for e in new_edges:
+                    if e.directed_dep is not None:
+                        all_pred_constraints.append({
+                            "type": "depends_on",
+                            "source": e.directed_dep[0],
+                            "target": e.directed_dep[1],
+                        })
+            elif arm == "file_overlap":
+                for e in new_edges:
+                    all_pred_constraints.append({"type": "forbidden_set", "members": sorted([e.pr_a, e.pr_b])})
+            elif needs_llm:
+                new_singletons = [pid for pid in avail if pid not in audited_singletons] if check_singletons else []
+                if new_edges or new_singletons:
+                    l2 = recover_relations_sparse(
+                        edges=new_edges,
+                        diffs_map=visible_diffs,
+                        backend=backend,
+                        diffs_paths=diffs_paths,
+                        base_snapshot_dir=snapshot_dir,
+                        enable_probes=enable_probes,
+                        probe_refute=False,  # Sound certification-only mode
+                        enable_slicing=enable_slicing,
+                        check_singletons=bool(new_singletons),
+                        singleton_candidates=new_singletons,
+                        workers=workers,
+                    )
+                    all_pred_constraints.extend(l2.constraints)
+                    all_pred_must_hold.extend(l2.must_hold)
+                    all_pred_ledger.extend(l2.relations_ledger)
+                    probes_executed += l2.probes_executed
+                    probes_confirmed += l2.probes_confirmed_conflicts
+                    audited_singletons.update(new_singletons)
+
+            clean_cons = _remove_dep_cycles(all_pred_constraints)
             if use_cdcl:
                 proposal, _ = learner.solve_batch_with_cdcl(
-                    available=list(ctx["available"]),
-                    already_merged=set(ctx["merged"]),
-                    base_constraints=pred_constraints,
-                    base_must_hold=pred_must_hold,
+                    available=avail,
+                    already_merged=merged,
+                    base_constraints=clean_cons,
+                    base_must_hold=all_pred_must_hold,
                     gate_fn=ctx["public_ci"],
+                    max_gate_queries=ci_budget,
                 )
                 return {"merge": proposal, "defer": []}
+
             # Open-loop MILP without L4 CDCL gate feedback
             plan = solve_hypergraph_milp(
-                prs=sorted(set(ctx["available"]) | set(ctx["merged"])),
-                constraints=pred_constraints,
-                must_hold=pred_must_hold,
-                locked_merged=set(ctx["merged"]),
+                prs=seen_prs,
+                constraints=clean_cons,
+                must_hold=all_pred_must_hold,
+                locked_merged=merged,
             )
-            prop = [p for p in plan.ordered_merge_plan if p in set(ctx["available"]) and p not in set(ctx["merged"])]
+            prop = [p for p in plan.ordered_merge_plan if p in set(avail) and p not in merged]
             return {"merge": prop, "defer": []}
 
     rres = rolling.run_rolling(gold, part, policy, variant="buffered", B=4, T=16)
@@ -250,8 +296,12 @@ def evaluate_instance(
     )
     rscore = rolling.score_rolling(gold, rres)
 
-    if arm not in ("fifo", "ci_fixedpoint"):
-        learned_clauses = len(learner.learned_constraints)  # type: ignore[possibly-undefined]
+    l1_pruning_rate = (
+        round(100.0 * (1.0 - final_l1_edges_kept / possible_pairs), 2)
+        if arm not in ("fifo", "ci_fixedpoint", "llm_direct_generic")
+        else 0.0
+    )
+    learned_clauses = len(learner.learned_constraints) if arm not in ("fifo", "ci_fixedpoint", "llm_direct_generic") else 0
 
     sgy = float(rscore["agent_feasible_score"]) / max(1, oracle_opt) if rscore["all_prefix_safe"] else 0.0
     in_tok = backend.usage.input_tokens - usage_before[0]
@@ -260,6 +310,14 @@ def evaluate_instance(
     llm_errs = backend.usage.errors - usage_before[3]
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
+    # Store compact predicted graph on LLM arms for zero-cost offline CI-budget sensitivity sweeps
+    saved_graph = None
+    if arm in ("hypermerge_core", "hypermerge_full", "hypermerge_unsliced"):
+        saved_graph = {
+            "constraints": _remove_dep_cycles(all_pred_constraints),
+            "must_hold": all_pred_must_hold,
+        }
+
     return {
         "track": track,
         "sample_id": sample_id,
@@ -267,6 +325,7 @@ def evaluate_instance(
         "arm": arm,
         "seed": seed,
         "n_prs": n_prs,
+        "batch_k": batch_k,
         "opt_n": oracle_opt,
         "merged_count": len(rres.final_merged),
         "rds": round(float(rtrial["rds"]), 6),
@@ -277,18 +336,19 @@ def evaluate_instance(
         "hidden_violations": int(rolling.hidden_violation_count(gold, set(rres.final_merged))),
         "public_ci_queries": int(rres.public_ci_query_count),
         "public_rejections": int(rres.public_rejection_count),
-        "l1_edges_kept": l1_edges_kept,
+        "l1_edges_kept": final_l1_edges_kept,
         "l1_pruning_rate_pct": l1_pruning_rate,
         "probes_executed": probes_executed,
         "probes_confirmed": probes_confirmed,
         "cdcl_learned_clauses": learned_clauses,
-        "predicted_relations_count": len(pred_ledger),
+        "predicted_relations_count": len(all_pred_ledger),
         "llm_calls": llm_calls,
         "llm_errors": llm_errs,
         "input_tokens": in_tok,
         "output_tokens": out_tok,
         "latency_ms": latency_ms,
         "meta": meta or {},
+        "pred_graph": saved_graph,
         "error": None,
         "timestamp": int(time.time()),
     }
@@ -299,7 +359,6 @@ def load_track_instances(track: str, dry_run: bool, seed: int) -> list[dict[str,
     if track == "bulkpr":
         pools_dir = BULKPR_ROOT / "data" / "pools"
         raw_pools = load_public_pools(pools_dir)
-        # Prioritize Python repos with local snapshots first for dry-run
         preferred = ["attrs", "click", "packaging", "rich", "networkx"]
         ordered_ids = [r for r in preferred if r in raw_pools] + [r for r in sorted(raw_pools) if r not in preferred]
         if dry_run:
@@ -317,7 +376,7 @@ def load_track_instances(track: str, dry_run: bool, seed: int) -> list[dict[str,
                 "meta": {"language_adapter": raw_pools[rid].get("language_adapter")},
             })
     elif track == "mergestorm":
-        ms_root = PAPER_DIR / "data" / "sandboxes" / "mergestorm_v2"
+        ms_root = PAPER_DIR / "data" / "sandboxes" / "mergestorm_v3"
         configs = (
             [(8, 1), (16, 1), (16, 3), (32, 1), (32, 5)]
             if dry_run
@@ -342,12 +401,21 @@ def load_track_instances(track: str, dry_run: bool, seed: int) -> list[dict[str,
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="HyperMerge resumable evaluation runner")
+    parser = argparse.ArgumentParser(description="HyperMerge v3 zero-lookahead resumable evaluation runner")
     parser.add_argument("--track", choices=["bulkpr", "mergestorm"], default="bulkpr")
     parser.add_argument(
         "--arms",
         nargs="+",
-        default=["fifo", "ci_fixedpoint", "file_overlap", "l1_l3_l4_zero_llm", "hypermerge_full"],
+        default=[
+            "fifo",
+            "ci_fixedpoint",
+            "file_overlap",
+            "l1_l3_l4_zero_llm",
+            "llm_direct_generic",
+            "hypermerge_no_cdcl",
+            "hypermerge_core",
+            "hypermerge_full",
+        ],
         help="Evaluation arms to execute",
     )
     parser.add_argument("--output", type=Path, default=PAPER_DIR / "data" / "eval_results.jsonl")
@@ -356,6 +424,7 @@ def main() -> None:
     parser.add_argument("--api-key", type=str, default="EMPTY")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--workers", type=int, default=8, help="Concurrent HTTP workers for vLLM batching")
+    parser.add_argument("--ci-budget", type=int, default=None, help="Optional hard cap on public_ci queries")
     parser.add_argument("--dry-run", action="store_true", help="Run 5 samples on free CPU with zero GPU/API cost")
     args = parser.parse_args()
 
@@ -388,6 +457,7 @@ def main() -> None:
                         snapshot_dir=inst["snapshot_dir"],
                         seed=args.seed,
                         workers=args.workers,
+                        ci_budget=args.ci_budget,
                         meta=inst["meta"],
                     )
                 except Exception as exc:  # noqa: BLE001
@@ -404,9 +474,9 @@ def main() -> None:
                 fout.flush()
                 newly_ran += 1
                 print(
-                    f"[{args.track}] {inst['sample_id']:14s} | {arm:18s} | "
+                    f"[{args.track}] {inst['sample_id']:14s} | {arm:19s} | "
                     f"RDS={100*(rec.get('rds') or 0):5.1f}% | SGY={100*(rec.get('global_sgy') or 0):5.1f}% | "
-                    f"Pruned={rec.get('l1_pruning_rate_pct', 0):5.1f}% | err={rec.get('error')}",
+                    f"CIQ={rec.get('public_ci_queries', 0):3d} | Pruned={rec.get('l1_pruning_rate_pct', 0):5.1f}% | err={rec.get('error')}",
                     flush=True,
                 )
 

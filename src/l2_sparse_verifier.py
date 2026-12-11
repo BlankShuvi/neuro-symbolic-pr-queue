@@ -34,20 +34,20 @@ from l1_symbolic_graph import CandidateEdge
 
 
 PAIR_SYSTEM_PROMPT = """You are a senior software verification engineer auditing two concurrently open Pull Requests (PR_A and PR_B) against the same repository base commit.
-Static program analysis has ALREADY filtered out ~93% of unrelated PR pairs and selected (PR_A, PR_B) because they share symbols, call-graph paths, package exports, or same-package modules.
+Static program analysis has selected (PR_A, PR_B) because their diffs share code symbols, call-graph paths, or package boundaries.
 
-Carefully inspect BOTH unified diffs and the static evidence to classify the EXACT interaction relation as ONE of:
-- "CONFLICT": Textual OR hidden cross-file semantic conflict where merging BOTH breaks behavior, invariants, or tests — even if they touch disjoint files, Git merges cleanly, and individual tests pass. Actively check all three semantic conflict patterns:
-  (1) Producer/Consumer Contract Break: one PR changes a helper's return value/type, default, normalization, regex/splitting/parsing rule, exception, or edge-case behavior while the other PR calls or relies on the original contract;
-  (2) Export/Registry/Namespace Drift: one PR adds, removes, or changes public symbols/exports (`__init__.py`, `index.ts`, `__all__`, decorators, validators) while the other PR snapshots, enumerates, or asserts over that module's export surface or registry;
-  (3) Incompatible State/Options/Invariants: both PRs modify related flags, middleware, schemas, or shared invariants that clash when combined.
-- "DEPENDS_ON": One PR (`source`) requires new symbols, modules, signatures, or behavior introduced by the other PR (`target`) to compile or pass tests.
-- "ALL_OR_NONE": Both PRs fail individually (e.g., mutual imports or split implementation + strict test/contract) and ONLY pass when merged atomically together.
-- "DUPLICATE": Both PRs solve the same problem or define the same utility redundantly/incompatibly; at most one should merge.
+Inspect both unified diffs and the static evidence to classify the interaction relation between PR_A and PR_B as ONE of:
+- "CONFLICT": Textual OR hidden cross-file semantic conflict where merging both breaks runtime behavior, contracts, invariants, or tests even if Git merges cleanly and individual PR tests pass. Check three general software-engineering interference classes:
+  (1) Behavioral or Contract Interference: one PR modifies shared logic, defaults, return types/values, boundary conditions, units, error handling, or side effects relied upon by the other PR;
+  (2) Interface or Export-Surface Incompatibility: one PR alters a module's public interface, exported symbols, or structural invariants consumed or checked by the other PR;
+  (3) Incompatible State or Configuration: both PRs introduce conflicting invariants, keys, flags, or runtime state transitions.
+- "DEPENDS_ON": One PR (`source`) requires symbols, modules, signatures, or behavior newly introduced by the other PR (`target`) to compile or pass tests.
+- "ALL_OR_NONE": Both PRs fail individually (e.g., mutual dependencies or split implementation and tests) and only pass when merged atomically together.
+- "DUPLICATE": Both PRs implement the same feature or utility redundantly or incompatibly; at most one should merge.
 - "SUPERSEDES": One PR (`new`) strictly obsoletes and replaces the other (`old`).
-- "NONE": Independent changes that can safely merge in any order (choose "NONE" only after verifying none of the concrete conflict, dependency, atomic, duplicate, or supersedes patterns above apply).
+- "NONE": Independent changes that can safely merge in any order.
 
-If relation is "CONFLICT" and the repository is Python, ALSO provide a short standalone Python differential probe (`probe_code`, <= 15 lines, NO third-party imports outside stdlib + repo package) that imports and invokes the consumer/affected API on a targeted witness input where `Base+PR_A` (or `Base+PR_B`) and `Base+PR_A+PR_B` diverge, and prints a deterministic representation of the output.
+If relation is "CONFLICT" and the repository is Python, ALSO provide a concise standalone Python differential probe (`probe_code`, <= 15 lines, stdlib + repo package only) that exercises the affected consumer/API on a concrete witness input and prints a deterministic output so we can compare `Base+PR_A`, `Base+PR_B`, and `Base+PR_A+PR_B`.
 
 Return STRICT JSON ONLY:
 {
@@ -68,20 +68,31 @@ Return STRICT JSON ONLY: {"probe_code": "fixed python snippet"}"""
 
 
 SINGLETON_SYSTEM_PROMPT = """You are a strict, high-precision code safety auditor inspecting a SINGLE Pull Request diff.
-DEFAULT TO "SAFE_CANDIDATE". Output "MUST_REJECT" ONLY if the diff itself contains an UNAMBIGUOUS, SELF-CONTAINED defect:
-- inverted arithmetic/boolean logic (e.g., adding a discount instead of subtracting, flipped comparison),
-- wrong hardcoded constant/boundary/regex breaking documented behavior,
+DEFAULT TO "SAFE_CANDIDATE". Output "MUST_REJECT" ONLY if the diff itself contains an unambiguous, self-contained defect:
+- inverted arithmetic, boundary, or boolean logic,
+- wrong constant or condition violating the function's documented contract,
 - silent data corruption, crash, or security vulnerability.
 
-CRITICAL: NEVER output "MUST_REJECT" merely because the diff imports a module/symbol not defined inside this diff (it may already exist in the base repo or come from a sibling DEPENDS_ON / ALL_OR_NONE PR), nor for style/missing-test nitpicks.
+CRITICAL: NEVER output "MUST_REJECT" merely because the diff imports a module or symbol not defined inside this diff (it may already exist in the base repo or come from a sibling DEPENDS_ON / ALL_OR_NONE PR), nor for style or missing-test comments.
 
-If "MUST_REJECT" and Python, provide a <= 12-line standalone `witness_code` that asserts the correct contract (passes on Base or fails with AssertionError on Base+PR).
+If "MUST_REJECT" and Python, provide a <= 12-line standalone `witness_code` that asserts the documented contract (passes on Base or raises AssertionError on Base+PR).
 Return STRICT JSON ONLY:
 {
   "verdict": "SAFE_CANDIDATE|MUST_REJECT",
   "confidence": 0.0,
   "rationale": "concise 1-2 sentence explanation",
   "witness_code": "python snippet or null"
+}"""
+
+
+DIRECT_PLAN_SYSTEM_PROMPT = """You are a release engineer governing a batch of concurrently open Pull Requests against a shared repository trunk.
+You are given the list of currently available PRs and concise summaries of their unified diffs.
+Decide which PRs can be safely merged together and in what order (prerequisites before dependents, avoiding conflicting, duplicate, or broken PRs).
+
+Return STRICT JSON ONLY:
+{
+  "merge": ["PR-01", "PR-02"],
+  "rationale": "concise 1-2 sentence summary"
 }"""
 
 
@@ -396,6 +407,183 @@ def _truncate_diff(text: str, max_chars: int = 8000) -> str:
     return text[:half] + "\n... [diff truncated for sparse L2 budget] ...\n" + text[-half:]
 
 
+_DEF_HEADER_RE = re.compile(r"^\+\s*(?:async\s+)?(?:def|class|func|function|export\s+(?:async\s+)?(?:function|class|const))\s+([A-Za-z_][A-Za-z0-9_]*)")
+_TOKEN_EXTRACT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
+
+
+def _extract_focus_tokens(edge: CandidateEdge) -> set[str]:
+    """Extract pure L1/L1.5 evidence identifiers/module stems for program slicing."""
+    toks: set[str] = set()
+    for vals in edge.evidence.values():
+        for raw in vals:
+            for piece in re.split(r"[^A-Za-z0-9_]+", str(raw)):
+                if len(piece) >= 3 and not piece.startswith("PR"):
+                    toks.add(piece)
+    return toks
+
+
+def slice_diff_for_edge(diff_text: str, edge: CandidateEdge, max_chars: int = 8000) -> str:
+    """
+    Zero-token L1-guided program slicing for unified diffs (Weiser-style relevance filter).
+
+    Retains:
+      1. All modifications to existing files intact.
+      2. For large newly added files (> 1,000 chars), keeps the import/header preamble plus
+         every top-level definition referencing an L1 focus symbol (or called by a kept block
+         in 1-hop intra-file closure), omitting unreferenced standalone definitions.
+      3. Omits completely unreferenced auxiliary new files when the PR already has at least
+         one retained file section touching focus symbols or existing files.
+    Uses ZERO hardcoded naming heuristics (e.g., never inspects helper name prefixes).
+    """
+    if len(diff_text) <= 1000:
+        return diff_text
+
+    focus = _extract_focus_tokens(edge)
+    if not focus:
+        return _truncate_diff(diff_text, max_chars=max_chars)
+
+    sections = re.split(r"(?=^diff --git )", diff_text, flags=re.MULTILINE)
+    sections = [s for s in sections if s.strip()]
+    if not sections:
+        return _truncate_diff(diff_text, max_chars=max_chars)
+
+    # First pass: classify existing-file edits vs new-file sections and gather referenced tokens
+    parsed: list[tuple[bool, bool, str]] = []  # (is_new, hits_focus, section_text)
+    for sec in sections:
+        is_new = "--- /dev/null" in sec
+        sec_tokens = set(_TOKEN_EXTRACT_RE.findall(sec))
+        hits_focus = bool(sec_tokens & focus)
+        parsed.append((is_new, hits_focus, sec))
+
+    has_primary_section = any((not is_new) or hits_focus for is_new, hits_focus, _ in parsed)
+
+    kept_sections: list[str] = []
+    omitted_files = 0
+    for is_new, hits_focus, sec in parsed:
+        if not is_new:
+            kept_sections.append(sec.rstrip())
+            continue
+        if not hits_focus and has_primary_section:
+            omitted_files += 1
+            continue
+        if len(sec) <= 1000:
+            kept_sections.append(sec.rstrip())
+            continue
+
+        # Slice large newly added file into header + top-level definition blocks
+        lines = sec.splitlines()
+        preamble: list[str] = []
+        blocks: list[tuple[str, list[str]]] = []
+        cur_name: str | None = None
+        cur_lines: list[str] = []
+
+        for ln in lines:
+            m = _DEF_HEADER_RE.match(ln)
+            if m and not ln.startswith("+    ") and not ln.startswith("+\t"):
+                if cur_name is None:
+                    cur_name = m.group(1)
+                    cur_lines = [ln]
+                else:
+                    blocks.append((cur_name, cur_lines))
+                    cur_name = m.group(1)
+                    cur_lines = [ln]
+            else:
+                if cur_name is None:
+                    preamble.append(ln)
+                else:
+                    cur_lines.append(ln)
+        if cur_name is not None:
+            blocks.append((cur_name, cur_lines))
+
+        if len(blocks) <= 2:
+            kept_sections.append(sec.rstrip())
+            continue
+
+        # Relevance seed: blocks mentioning any focus symbol (or named in preamble imports)
+        kept_idx: set[int] = set()
+        block_toks = [set(_TOKEN_EXTRACT_RE.findall("\n".join(bl))) for _, bl in blocks]
+        for idx, (bname, _) in enumerate(blocks):
+            if bname in focus or (block_toks[idx] & focus):
+                kept_idx.add(idx)
+
+        # 1-hop intra-file call closure
+        changed = True
+        while changed and kept_idx:
+            changed = False
+            called_syms = set().union(*(block_toks[i] for i in kept_idx))
+            for idx, (bname, _) in enumerate(blocks):
+                if idx not in kept_idx and bname in called_syms:
+                    kept_idx.add(idx)
+                    changed = True
+
+        if not kept_idx:
+            # Fallback: keep first 2 definitions so we never emit an empty body
+            kept_idx = {0, 1}
+
+        sliced_lines = list(preamble)
+        omitted_defs = 0
+        for idx, (_, bl) in enumerate(blocks):
+            if idx in kept_idx:
+                sliced_lines.extend(bl)
+            else:
+                omitted_defs += 1
+        if omitted_defs > 0:
+            sliced_lines.append(f"+# ... [{omitted_defs} unreferenced top-level definitions omitted by L1 slice] ...")
+        kept_sections.append("\n".join(sliced_lines))
+
+    if omitted_files > 0:
+        kept_sections.append(f"# ... [{omitted_files} unreferenced newly added file(s) omitted by L1 slice] ...")
+
+    return _truncate_diff("\n\n".join(kept_sections), max_chars=max_chars)
+
+
+def plan_batch_direct_llm(
+    available: list[str],
+    already_merged: set[str],
+    diffs_map: dict[str, str],
+    backend: LLMBackend,
+) -> list[str]:
+    """
+    Same-model unconstrained baseline (`llm_direct_generic`):
+    Feeds compact diff summaries of all currently visible PRs directly to the LLM
+    without L1 pruning, L2 pairwise verification, L3 MILP, or L4 CDCL.
+    """
+    if not available:
+        return []
+    if isinstance(backend, DryRunSymbolicBackend):
+        backend.usage.calls += 1
+        backend.usage.input_tokens += 200 * len(available)
+        backend.usage.output_tokens += 64
+        return list(available)
+
+    # Budget total prompt to ~24,000 chars (~6-7K tokens) so 32-PR batches fit safely in 12K ctx
+    per_pr_chars = max(250, min(900, 22000 // max(1, len(available))))
+    parts = [
+        f"Already merged PRs: {sorted(already_merged)}",
+        f"Available candidate PRs ({len(available)}): {list(available)}",
+        "",
+    ]
+    for pid in available:
+        dtxt = diffs_map.get(pid, "")
+        files = re.findall(r"^\+\+\+ b/(.+)$", dtxt, flags=re.MULTILINE)
+        snippet = dtxt[:per_pr_chars] + (" ..." if len(dtxt) > per_pr_chars else "")
+        parts.append(f"--- {pid} (files: {', '.join(files[:4])}) ---\n{snippet}")
+
+    resp = backend.chat_json(DIRECT_PLAN_SYSTEM_PROMPT, "\n".join(parts))
+    raw_merge = resp.get("merge")
+    if not isinstance(raw_merge, list):
+        return []
+    avail_set = set(available) - already_merged
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for item in raw_merge:
+        pid = str(item).strip()
+        if pid in avail_set and pid not in seen:
+            ordered.append(pid)
+            seen.add(pid)
+    return ordered
+
+
 @dataclass
 class L2RecoveryResult:
     constraints: list[dict[str, Any]] = field(default_factory=list)
@@ -415,8 +603,11 @@ def recover_relations_sparse(
     diffs_paths: dict[str, Path] | None = None,
     base_snapshot_dir: Path | None = None,
     enable_probes: bool = True,
+    probe_refute: bool = False,
+    enable_slicing: bool = False,
     confidence_threshold: float = 0.65,
     check_singletons: bool = False,
+    singleton_candidates: list[str] | None = None,
     workers: int = 1,
 ) -> L2RecoveryResult:
     """
@@ -433,11 +624,13 @@ def recover_relations_sparse(
             with backend._lock:
                 pred = backend.classify_edge_deterministic(edge)
             return edge, pred
+        da = slice_diff_for_edge(diffs_map.get(a, ""), edge) if enable_slicing else _truncate_diff(diffs_map.get(a, ""))
+        db = slice_diff_for_edge(diffs_map.get(b, ""), edge) if enable_slicing else _truncate_diff(diffs_map.get(b, ""))
         user_prompt = (
             f"Static L1/L1.5 Signals: {edge.signals}\n"
             f"Symbolic Evidence: {json.dumps(edge.evidence, ensure_ascii=False)}\n\n"
-            f"=== {a} DIFF ===\n{_truncate_diff(diffs_map.get(a, ''))}\n\n"
-            f"=== {b} DIFF ===\n{_truncate_diff(diffs_map.get(b, ''))}\n"
+            f"=== {a} DIFF ===\n{da}\n\n"
+            f"=== {b} DIFF ===\n{db}\n"
         )
         return edge, backend.chat_json(PAIR_SYSTEM_PROMPT, user_prompt)
 
@@ -493,8 +686,8 @@ def recover_relations_sparse(
                     out.probes_confirmed_conflicts += 1
                     probe_confirmed = True
                     conf = max(conf, 0.99)
-                elif pres.clean_no_divergence and conf < 0.78:
-                    # Probe executed cleanly with identical behavior in both sandboxes -> refute weak FP
+                elif probe_refute and pres.clean_no_divergence and conf < 0.78:
+                    # Optional refutation mode (disabled in certification-only mode)
                     probe_refuted = True
 
         if rel == "NONE" or probe_refuted or conf < confidence_threshold:
@@ -543,7 +736,8 @@ def recover_relations_sparse(
 
     # High-precision singleton audit (skip PRs in DEPENDS_ON/ALL_OR_NONE whose cross-PR imports look broken in isolation)
     if check_singletons and not isinstance(backend, DryRunSymbolicBackend):
-        items = [(pid, dtxt) for pid, dtxt in sorted(diffs_map.items()) if pid not in dep_or_atomic_prs]
+        cand_ids = sorted(singleton_candidates) if singleton_candidates is not None else sorted(diffs_map.keys())
+        items = [(pid, diffs_map[pid]) for pid in cand_ids if pid in diffs_map and pid not in dep_or_atomic_prs]
 
         def _audit_one(item: tuple[str, str]) -> tuple[str, dict[str, Any]]:
             pid, dtxt = item

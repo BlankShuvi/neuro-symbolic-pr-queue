@@ -266,11 +266,14 @@ class CDCLClauseLearner:
         gate_fn,
         *,
         atomic_groups: list[list[str]] | None = None,
+        max_gate_queries: int | None = None,
     ) -> list[str]:
         """
-        Sound 1-minimal failing subset isolation relative to `already_merged`.
+        Sound 1-minimal failing subset isolation relative to `already_merged`
+        using QuickXplain binary-split shrinking (Junker 2004), achieving
+        O(k log(N/k)) gate queries instead of O(N) linear deletion.
 
-        Groups known/suspected all-or-none bundles as indivisible units so delta-shrinking
+        Groups known/suspected all-or-none bundles as indivisible units so shrinking
         never splits an all-or-none pair and mislabels one half as must_hold.
         """
         units: list[list[str]] = (
@@ -281,18 +284,32 @@ class CDCLClauseLearner:
         if len(units) <= 1:
             return [p for u in units for p in u]
 
-        # 1. Binary-split shrinking to locate a single failing unit or minimal failing subset of units
-        core = list(units)
-        i = 0
-        while i < len(core) and len(core) > 1:
-            trial = core[:i] + core[i + 1:]
-            flat_trial = [p for u in trial for p in u]
+        def _is_failing(unit_subset: list[list[str]]) -> bool:
+            if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
+                return False
+            flat = {p for u in unit_subset for p in u}
             self.gate_queries += 1
-            ok, _ = gate_fn(already_merged | set(flat_trial))
-            if not ok:
-                core = trial
-            else:
-                i += 1
+            ok, _ = gate_fn(already_merged | flat)
+            return not ok
+
+        def _qx(bg: list[list[str]], delta: list[list[str]], cand: list[list[str]]) -> list[list[str]]:
+            # Invariant: `bg ∪ cand` is failing. Returns a 1-minimal subset of `cand`
+            # that still fails together with `bg`.
+            if delta and _is_failing(bg):
+                return []
+            if len(cand) <= 1:
+                return list(cand)
+            if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
+                return list(cand)
+            mid = len(cand) // 2
+            c1, c2 = cand[:mid], cand[mid:]
+            d2 = _qx(bg + c1, c1, c2)
+            d1 = _qx(bg + d2, d2, c1)
+            return d1 + d2
+
+        core = _qx([], [], units)
+        if not core:
+            core = units
         return sorted(p for u in core for p in u)
 
     def solve_batch_with_cdcl(
@@ -304,14 +321,16 @@ class CDCLClauseLearner:
         gate_fn,
         *,
         max_rounds: int = 32,
+        max_gate_queries: int | None = None,
     ) -> tuple[list[str], list[dict[str, Any]]]:
         """
         Iteratively plan a safe maximal subset of `available` via MILP, test against `gate_fn`,
-        and learn nogood clauses on failure until the gate accepts or no feasible addition remains.
+        and learn nogood clauses on failure until the gate accepts, budget expires, or no feasible addition remains.
         """
         local_cons = list(base_constraints) + list(self.learned_constraints)
         local_hold = list(base_must_hold)
         universe = sorted(set(available) | set(already_merged))
+        last_proposal: list[str] = []
 
         for _ in range(max_rounds):
             self.replan_rounds += 1
@@ -322,20 +341,28 @@ class CDCLClauseLearner:
                 locked_merged=already_merged,
             )
             proposal = [p for p in plan.ordered_merge_plan if p in set(available) and p not in already_merged]
+            last_proposal = proposal
             if not proposal:
                 return [], self.learned_constraints
+
+            if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
+                # Strict public-CI query budget exhausted: return current best MILP plan without extra gate queries
+                return proposal, self.learned_constraints
 
             self.gate_queries += 1
             ok, _ = gate_fn(already_merged | set(proposal))
             if ok:
                 return proposal, self.learned_constraints
 
+            if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
+                return [], self.learned_constraints
+
             # Respect atomic all-or-none bundles when isolating the minimal failing core
             prop_set = set(proposal)
             units = [[p for p in b if p in prop_set] for b in plan.atomic_batches]
             units = [u for u in units if u]
             bad_subset = self.isolate_minimal_conflict(
-                already_merged, proposal, gate_fn, atomic_groups=units
+                already_merged, proposal, gate_fn, atomic_groups=units, max_gate_queries=max_gate_queries
             )
             if len(bad_subset) == 1:
                 clause = {"type": "must_hold", "pr": bad_subset[0], "source": "cdcl_gate"}
@@ -345,4 +372,4 @@ class CDCLClauseLearner:
                 local_cons.append(clause)
             self.learned_constraints.append(clause)
 
-        return [], self.learned_constraints
+        return last_proposal if (max_gate_queries is not None and self.gate_queries >= max_gate_queries) else [], self.learned_constraints
