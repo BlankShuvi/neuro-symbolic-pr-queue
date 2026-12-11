@@ -15,7 +15,9 @@ Returns a provably optimal safe merge subset plus a valid topological execution 
 
 from __future__ import annotations
 
+import math
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -246,18 +248,130 @@ def order_selected_prs(
     return linear_order, atomic_batches
 
 
+def _incident_prs_from_graph(
+    constraints: list[dict[str, Any]],
+    must_hold: list[dict[str, Any]],
+    visible_interaction_edges: Iterable[tuple[str, str]] | None = None,
+) -> set[str]:
+    """Return all PR IDs with degree >= 1 in visible predicted/learned constraints or static L1/L1.5 edges."""
+    inc: set[str] = set()
+    for c in constraints:
+        ctype = str(c.get("type", "")).lower()
+        if ctype == "depends_on":
+            if c.get("source"):
+                inc.add(str(c["source"]))
+            if c.get("target"):
+                inc.add(str(c["target"]))
+        elif ctype == "supersedes":
+            if c.get("new"):
+                inc.add(str(c["new"]))
+            if c.get("old"):
+                inc.add(str(c["old"]))
+        elif "members" in c:
+            for m in c.get("members", []):
+                inc.add(str(m))
+        elif c.get("pr"):
+            inc.add(str(c["pr"]))
+    for h in must_hold:
+        pr = h.get("pr") if isinstance(h, dict) else h
+        if pr:
+            inc.add(str(pr))
+    if visible_interaction_edges is not None:
+        for a, b in visible_interaction_edges:
+            inc.add(str(a))
+            inc.add(str(b))
+    return inc
+
+
 @dataclass
 class CDCLClauseLearner:
     """
-    Layer 4: Conflict-Driven Clause Learning (CDCL) over a rolling public/probe CI gate.
+    Layer 4: Budget-Adaptive Conflict-Driven Clause Learning (CDCL) over a rolling public/probe CI gate.
 
-    When an atomic batch fails the gate, delta-bisects to isolate a minimal failing subset F
-    (conflict clause: sum_{i in F} x_i <= |F| - 1), appends it to the hypergraph, and re-solves
-    via exact MILP.
+    Properties:
+      1. Uniform strict budget contract: when `max_gate_queries is not None`, NEVER exceeds
+         `max_gate_queries` and ONLY returns PRs verified to pass `gate_fn` (so B=0 returns []).
+      2. Isolated-PR fast-path (zero lookahead): tests degree-0 units in the visible interaction
+         graph together in 1 query and locks them into `accepted` on pass.
+      3. QuickXplain binary-split shrinking (Junker 2004) with zero-extra-query retention of
+         the largest gate-certified safe subset if budget expires mid-search.
+      4. Analytical budget-threshold fallback: whenever remaining budget
+         `rem < ceil(log2(max(2, len(units)))) + 1`, retains already-verified `accepted` PRs
+         and greedily verifies remaining MILP-ordered atomic units until budget expires.
     """
     learned_constraints: list[dict[str, Any]] = field(default_factory=list)
     gate_queries: int = 0
     replan_rounds: int = 0
+
+    def _isolate_minimal_conflict_with_cert(
+        self,
+        already_merged: set[str],
+        failing_batch: list[str],
+        gate_fn,
+        *,
+        atomic_groups: list[list[str]] | None = None,
+        max_gate_queries: int | None = None,
+    ) -> tuple[list[str], list[str], bool]:
+        """
+        Sound 1-minimal failing subset isolation relative to `already_merged`
+        using QuickXplain binary-split shrinking (Junker 2004), achieving
+        O(k log(N/k)) gate queries instead of O(N) linear deletion.
+
+        Returns `(minimal_bad_subset, best_passing_extra_prs, budget_exhausted)`:
+          - `best_passing_extra_prs`: largest subset of `failing_batch` whose union with
+            `already_merged` passed `gate_fn` during QuickXplain (zero extra queries).
+          - `budget_exhausted`: True if `max_gate_queries` stopped QuickXplain early.
+        """
+        units: list[list[str]] = (
+            [list(g) for g in atomic_groups if g]
+            if atomic_groups
+            else [[p] for p in failing_batch]
+        )
+        if len(units) <= 1:
+            return [p for u in units for p in u], [], False
+
+        best_passing: list[str] = []
+        budget_hit = False
+
+        def _is_failing(unit_subset: list[list[str]]) -> bool:
+            nonlocal best_passing, budget_hit
+            if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
+                budget_hit = True
+                return False
+            flat_list = [p for u in unit_subset for p in u]
+            self.gate_queries += 1
+            ok, _ = gate_fn(already_merged | set(flat_list))
+            if ok:
+                if len(flat_list) > len(best_passing):
+                    best_passing = flat_list
+                return False
+            return True
+
+        def _qx(bg: list[list[str]], delta: list[list[str]], cand: list[list[str]]) -> list[list[str]]:
+            nonlocal budget_hit
+            # Invariant: `bg ∪ cand` is failing. Returns a 1-minimal subset of `cand`
+            # that still fails together with `bg`.
+            if delta and _is_failing(bg):
+                return []
+            if budget_hit:
+                return list(cand)
+            if len(cand) <= 1:
+                return list(cand)
+            if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
+                budget_hit = True
+                return list(cand)
+            mid = len(cand) // 2
+            c1, c2 = cand[:mid], cand[mid:]
+            d2 = _qx(bg + c1, c1, c2)
+            if budget_hit:
+                return d2 + c1
+            d1 = _qx(bg + d2, d2, c1)
+            return d1 + d2
+
+        core = _qx([], [], units)
+        if not core:
+            core = units
+        return sorted(p for u in core for p in u), best_passing, budget_hit
 
     def isolate_minimal_conflict(
         self,
@@ -268,49 +382,15 @@ class CDCLClauseLearner:
         atomic_groups: list[list[str]] | None = None,
         max_gate_queries: int | None = None,
     ) -> list[str]:
-        """
-        Sound 1-minimal failing subset isolation relative to `already_merged`
-        using QuickXplain binary-split shrinking (Junker 2004), achieving
-        O(k log(N/k)) gate queries instead of O(N) linear deletion.
-
-        Groups known/suspected all-or-none bundles as indivisible units so shrinking
-        never splits an all-or-none pair and mislabels one half as must_hold.
-        """
-        units: list[list[str]] = (
-            [list(g) for g in atomic_groups if g]
-            if atomic_groups
-            else [[p] for p in failing_batch]
+        """Backwards-compatible wrapper returning the isolated minimal failing subset."""
+        core, _, _ = self._isolate_minimal_conflict_with_cert(
+            already_merged,
+            failing_batch,
+            gate_fn,
+            atomic_groups=atomic_groups,
+            max_gate_queries=max_gate_queries,
         )
-        if len(units) <= 1:
-            return [p for u in units for p in u]
-
-        def _is_failing(unit_subset: list[list[str]]) -> bool:
-            if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
-                return False
-            flat = {p for u in unit_subset for p in u}
-            self.gate_queries += 1
-            ok, _ = gate_fn(already_merged | flat)
-            return not ok
-
-        def _qx(bg: list[list[str]], delta: list[list[str]], cand: list[list[str]]) -> list[list[str]]:
-            # Invariant: `bg ∪ cand` is failing. Returns a 1-minimal subset of `cand`
-            # that still fails together with `bg`.
-            if delta and _is_failing(bg):
-                return []
-            if len(cand) <= 1:
-                return list(cand)
-            if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
-                return list(cand)
-            mid = len(cand) // 2
-            c1, c2 = cand[:mid], cand[mid:]
-            d2 = _qx(bg + c1, c1, c2)
-            d1 = _qx(bg + d2, d2, c1)
-            return d1 + d2
-
-        core = _qx([], [], units)
-        if not core:
-            core = units
-        return sorted(p for u in core for p in u)
+        return core
 
     def solve_batch_with_cdcl(
         self,
@@ -322,48 +402,44 @@ class CDCLClauseLearner:
         *,
         max_rounds: int = 32,
         max_gate_queries: int | None = None,
+        visible_interaction_edges: Iterable[tuple[str, str]] | None = None,
     ) -> tuple[list[str], list[dict[str, Any]]]:
         """
         Iteratively plan a safe maximal subset of `available` via MILP, test against `gate_fn`,
-        and learn nogood clauses on failure until the gate accepts, budget expires, or no feasible addition remains.
+        and learn nogood clauses on failure using isolated-PR fast-path + QuickXplain +
+        analytical budget-threshold greedy fallback.
+
+        Strict budget guarantee: when `max_gate_queries is not None`, ONLY PRs verified to pass
+        `gate_fn` within `max_gate_queries` are returned (so `max_gate_queries == 0` returns `[]`).
         """
-        local_cons = list(base_constraints) + list(self.learned_constraints)
-        local_hold = list(base_must_hold)
-        universe = sorted(set(available) | set(already_merged))
-        last_proposal: list[str] = []
+        if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
+            return [], self.learned_constraints
 
-        for _ in range(max_rounds):
-            self.replan_rounds += 1
-            plan = solve_hypergraph_milp(
-                prs=universe,
-                constraints=local_cons,
-                must_hold=local_hold,
-                locked_merged=already_merged,
-            )
-            proposal = [p for p in plan.ordered_merge_plan if p in set(available) and p not in already_merged]
-            last_proposal = proposal
-            if not proposal:
-                return [], self.learned_constraints
+        local_cons = list(base_constraints) + [
+            c for c in self.learned_constraints if c.get("type") != "must_hold"
+        ]
+        local_hold = list(base_must_hold) + [
+            c for c in self.learned_constraints if c.get("type") == "must_hold"
+        ]
+        avail_set = set(available)
+        universe = sorted(avail_set | set(already_merged))
+        vis_edges_list = list(visible_interaction_edges) if visible_interaction_edges is not None else None
 
-            if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
-                # Strict public-CI query budget exhausted: return current best MILP plan without extra gate queries
-                return proposal, self.learned_constraints
+        accepted: list[str] = []
+        accepted_set: set[str] = set()
+        isolated_fastpath_done = False
 
-            self.gate_queries += 1
-            ok, _ = gate_fn(already_merged | set(proposal))
-            if ok:
-                return proposal, self.learned_constraints
+        def _rem() -> int | None:
+            if max_gate_queries is None:
+                return None
+            return max(0, max_gate_queries - self.gate_queries)
 
-            if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
-                return [], self.learned_constraints
+        def _qx_min_queries(n_units: int) -> int:
+            return math.ceil(math.log2(max(2, n_units))) + 1
 
-            # Respect atomic all-or-none bundles when isolating the minimal failing core
-            prop_set = set(proposal)
-            units = [[p for p in b if p in prop_set] for b in plan.atomic_batches]
-            units = [u for u in units if u]
-            bad_subset = self.isolate_minimal_conflict(
-                already_merged, proposal, gate_fn, atomic_groups=units, max_gate_queries=max_gate_queries
-            )
+        def _record_clause(bad_subset: list[str]) -> None:
+            if not bad_subset:
+                return
             if len(bad_subset) == 1:
                 clause = {"type": "must_hold", "pr": bad_subset[0], "source": "cdcl_gate"}
                 local_hold.append(clause)
@@ -372,4 +448,132 @@ class CDCLClauseLearner:
                 local_cons.append(clause)
             self.learned_constraints.append(clause)
 
-        return last_proposal if (max_gate_queries is not None and self.gate_queries >= max_gate_queries) else [], self.learned_constraints
+        def _ordered_accepted() -> list[str]:
+            if not accepted:
+                return []
+            ordered_acc, _ = order_selected_prs(accepted, local_cons)
+            return [p for p in ordered_acc if p in accepted_set]
+
+        def _greedy_verify_units(rem_units: list[list[str]]) -> list[str]:
+            """Greedily verify MILP-ordered atomic units one-by-one while budget allows."""
+            for unit in rem_units:
+                if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
+                    break
+                unit_new = [p for p in unit if p in avail_set and p not in already_merged and p not in accepted_set]
+                if not unit_new:
+                    continue
+                self.gate_queries += 1
+                ok_u, _ = gate_fn(already_merged | accepted_set | set(unit_new))
+                if ok_u:
+                    accepted.extend(unit_new)
+                    accepted_set.update(unit_new)
+                elif len(unit_new) == 1:
+                    _record_clause(unit_new)
+            return _ordered_accepted()
+
+        for _ in range(max_rounds):
+            if max_gate_queries is not None and self.gate_queries >= max_gate_queries:
+                break
+
+            self.replan_rounds += 1
+            locked_now = already_merged | accepted_set
+            plan = solve_hypergraph_milp(
+                prs=universe,
+                constraints=local_cons,
+                must_hold=local_hold,
+                locked_merged=locked_now,
+            )
+            if not plan.is_optimal:
+                break
+
+            units: list[list[str]] = []
+            for batch in plan.atomic_batches:
+                u = [p for p in batch if p in avail_set and p not in locked_now]
+                if u:
+                    units.append(u)
+            if not units:
+                break
+
+            # 1. Isolated-PR fast-path: test degree-0 visible units together in 1 query first
+            if not isolated_fastpath_done:
+                isolated_fastpath_done = True
+                incident_prs = _incident_prs_from_graph(local_cons, local_hold, vis_edges_list)
+                iso_units = [u for u in units if len(u) == 1 and u[0] not in incident_prs]
+                inter_units = [u for u in units if not (len(u) == 1 and u[0] not in incident_prs)]
+
+                if iso_units and inter_units:
+                    iso_prs = [u[0] for u in iso_units]
+                    self.gate_queries += 1
+                    ok_iso, _ = gate_fn(locked_now | set(iso_prs))
+                    if ok_iso:
+                        accepted.extend(iso_prs)
+                        accepted_set.update(iso_prs)
+                        continue
+
+                    rem_after_iso = _rem()
+                    if rem_after_iso is not None and rem_after_iso == 0:
+                        break
+                    if len(iso_units) == 1:
+                        _record_clause(iso_prs)
+                        continue
+                    if rem_after_iso is not None and rem_after_iso < _qx_min_queries(len(iso_units)):
+                        return _greedy_verify_units(iso_units + inter_units), self.learned_constraints
+
+                    bad_iso, best_iso, hit = self._isolate_minimal_conflict_with_cert(
+                        locked_now,
+                        iso_prs,
+                        gate_fn,
+                        atomic_groups=iso_units,
+                        max_gate_queries=max_gate_queries,
+                    )
+                    if hit:
+                        if best_iso:
+                            for p in best_iso:
+                                if p not in accepted_set:
+                                    accepted.append(p)
+                                    accepted_set.add(p)
+                        break
+                    _record_clause(bad_iso)
+                    isolated_fastpath_done = False
+                    continue
+
+            # 2. Main batch test + QuickXplain / analytical budget-threshold fallback
+            rem_now = _rem()
+            if rem_now is not None and rem_now == 0:
+                break
+
+            proposal = [p for u in units for p in u]
+            self.gate_queries += 1
+            ok, _ = gate_fn(locked_now | set(proposal))
+            if ok:
+                accepted.extend(proposal)
+                accepted_set.update(proposal)
+                break
+
+            rem_after = _rem()
+            if rem_after is not None and rem_after == 0:
+                break
+            if len(units) == 1:
+                _record_clause(proposal)
+                continue
+
+            if rem_after is not None and rem_after < _qx_min_queries(len(units)):
+                return _greedy_verify_units(units), self.learned_constraints
+
+            bad_subset, best_extra, hit = self._isolate_minimal_conflict_with_cert(
+                locked_now,
+                proposal,
+                gate_fn,
+                atomic_groups=units,
+                max_gate_queries=max_gate_queries,
+            )
+            if hit:
+                if best_extra:
+                    for p in best_extra:
+                        if p not in accepted_set:
+                            accepted.append(p)
+                            accepted_set.add(p)
+                break
+            _record_clause(bad_subset)
+
+        return _ordered_accepted(), self.learned_constraints

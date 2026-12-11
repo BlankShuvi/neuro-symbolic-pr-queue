@@ -46,7 +46,7 @@ from bulkpr.paper.baselines import pool_gold  # noqa: E402
 from bulkpr.public.reference import load_public_pools  # noqa: E402
 
 from l1_symbolic_graph import CandidateEdge, PRFootprint, build_symbolic_graph, parse_pr_diff  # noqa: E402
-from l15_repo_callgraph import RepoCallGraph, build_repo_aware_symbolic_graph, index_python_repo  # noqa: E402
+from l15_repo_callgraph import RepoCallGraph, build_repo_aware_symbolic_graph, index_repo  # noqa: E402
 from l2_sparse_verifier import (  # noqa: E402
     DryRunSymbolicBackend,
     LLMBackend,
@@ -103,6 +103,23 @@ def _make_partition(gold: dict[str, Any], batch_k: int) -> list[list[str]]:
     return [order[i:i + batch_k] for i in range(0, len(order), batch_k)]
 
 
+def _infer_precision_meta(model: str, quantization: str | None, precision: str | None) -> tuple[str, str]:
+    low = model.lower()
+    if low == "dry-run-symbolic":
+        return (quantization or "none"), (precision or "symbolic_dry_run")
+    if quantization or precision:
+        q = quantization or ("awq" if "awq" in low else "gptq" if "gptq" in low else "fp8" if "fp8" in low else "none")
+        p = precision or ("4-bit AWQ" if "awq" in q.lower() else "4-bit GPTQ" if "gptq" in q.lower() else "FP8" if "fp8" in q.lower() else "BF16")
+        return q, p
+    if "awq" in low:
+        return "awq", "4-bit AWQ"
+    if "gptq" in low:
+        return "gptq", "4-bit GPTQ"
+    if "fp8" in low:
+        return "fp8", "FP8"
+    return "none", "BF16"
+
+
 def evaluate_instance(
     *,
     track: str,
@@ -116,6 +133,8 @@ def evaluate_instance(
     seed: int = 42,
     workers: int = 1,
     ci_budget: int | None = None,
+    quantization: str | None = None,
+    precision: str | None = None,
     meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run one governance arm with strict online visibility (zero lookahead) and official BulkPR scoring."""
@@ -138,11 +157,20 @@ def evaluate_instance(
     diffs_paths = {p: diffs_dir / f"{p}.diff" for p in prs if (diffs_dir / f"{p}.diff").is_file()}
 
     # Pre-index public base repo AST once (base commit R0 is always public at t=0!)
+    # Unified 3-language Tree-sitter/AST indexer supports Python, Go, and TypeScript/TSX/JS.
     repo_cg: RepoCallGraph | None = (
-        index_python_repo(snapshot_dir)
+        index_repo(snapshot_dir)
         if (snapshot_dir is not None and snapshot_dir.is_dir() and arm not in ("fifo", "ci_fixedpoint", "file_overlap", "llm_direct_generic"))
         else None
     )
+    lang_adapter = str((meta or {}).get("language_adapter") or "").lower()
+    if lang_adapter:
+        is_python_repo = lang_adapter.startswith("python")
+    elif repo_cg is not None:
+        is_python_repo = repo_cg.primary_language == "python"
+    else:
+        is_python_repo = True
+    probe_snapshot_dir = snapshot_dir if is_python_repo else None
 
     # Online incremental state — NEVER peeks at unreleased future batches
     visible_diffs: dict[str, str] = {}
@@ -155,19 +183,25 @@ def evaluate_instance(
     probes_executed = 0
     probes_confirmed = 0
     final_l1_edges_kept = 0
+    queries_used = 0
     learner = CDCLClauseLearner()
 
     if arm == "fifo":
         def policy(ctx: dict[str, Any]) -> dict[str, Any]:
+            nonlocal queries_used
             merged = set(ctx["merged"])
             keep = []
             for pid in ctx["available"]:
+                if ci_budget is not None and queries_used >= ci_budget:
+                    break
+                queries_used += 1
                 if ctx["public_ci"](merged | set(keep) | {pid})[0]:
                     keep.append(pid)
             return {"merge": keep, "defer": []}
 
     elif arm == "ci_fixedpoint":
         def policy(ctx: dict[str, Any]) -> dict[str, Any]:
+            nonlocal queries_used
             merged = set(ctx["merged"])
             keep: list[str] = []
             remaining = list(ctx["available"])
@@ -175,6 +209,9 @@ def evaluate_instance(
             while changed:
                 changed = False
                 for pid in list(remaining):
+                    if ci_budget is not None and queries_used >= ci_budget:
+                        return {"merge": keep, "defer": []}
+                    queries_used += 1
                     if ctx["public_ci"](merged | set(keep) | {pid})[0]:
                         keep.append(pid)
                         remaining.remove(pid)
@@ -248,7 +285,7 @@ def evaluate_instance(
                         diffs_map=visible_diffs,
                         backend=backend,
                         diffs_paths=diffs_paths,
-                        base_snapshot_dir=snapshot_dir,
+                        base_snapshot_dir=probe_snapshot_dir,
                         enable_probes=enable_probes,
                         probe_refute=False,  # Sound certification-only mode
                         enable_slicing=enable_slicing,
@@ -265,6 +302,7 @@ def evaluate_instance(
 
             clean_cons = _remove_dep_cycles(all_pred_constraints)
             if use_cdcl:
+                vis_interaction_edges = [(e.pr_a, e.pr_b) for e in cur_edges]
                 proposal, _ = learner.solve_batch_with_cdcl(
                     available=avail,
                     already_merged=merged,
@@ -272,6 +310,7 @@ def evaluate_instance(
                     base_must_hold=all_pred_must_hold,
                     gate_fn=ctx["public_ci"],
                     max_gate_queries=ci_budget,
+                    visible_interaction_edges=vis_interaction_edges,
                 )
                 return {"merge": proposal, "defer": []}
 
@@ -286,6 +325,14 @@ def evaluate_instance(
             return {"merge": prop, "defer": []}
 
     rres = rolling.run_rolling(gold, part, policy, variant="buffered", B=4, T=16)
+    if ci_budget is not None and arm not in ("hypermerge_no_cdcl", "llm_direct_generic"):
+        assert rres.public_ci_query_count <= ci_budget, (
+            f"Hard CI budget violation: arm={arm}, sample={sample_id}, "
+            f"used={rres.public_ci_query_count}, cap={ci_budget}"
+        )
+        assert rres.public_rejection_count == 0, (
+            f"Commit-gate rejection on CI-gated arm={arm}, sample={sample_id}, budget={ci_budget}"
+        )
     rdict = {
         "per_batch": rres.per_batch,
         "final_merged": sorted(rres.final_merged),
@@ -318,10 +365,20 @@ def evaluate_instance(
             "must_hold": all_pred_must_hold,
         }
 
+    quant_val, prec_val = _infer_precision_meta(backend.model, quantization, precision)
+    row_meta = dict(meta or {})
+    row_meta["quantization"] = quant_val
+    row_meta["precision"] = prec_val
+    row_meta["l15_language"] = repo_cg.primary_language if repo_cg is not None else None
+    row_meta["l15_indexed_files"] = repo_cg.indexed_files if repo_cg is not None else 0
+    row_meta["ci_budget"] = ci_budget
+
     return {
         "track": track,
         "sample_id": sample_id,
         "model": backend.model,
+        "quantization": quant_val,
+        "precision": prec_val,
         "arm": arm,
         "seed": seed,
         "n_prs": n_prs,
@@ -347,7 +404,7 @@ def evaluate_instance(
         "input_tokens": in_tok,
         "output_tokens": out_tok,
         "latency_ms": latency_ms,
-        "meta": meta or {},
+        "meta": row_meta,
         "pred_graph": saved_graph,
         "error": None,
         "timestamp": int(time.time()),
@@ -359,7 +416,7 @@ def load_track_instances(track: str, dry_run: bool, seed: int) -> list[dict[str,
     if track == "bulkpr":
         pools_dir = BULKPR_ROOT / "data" / "pools"
         raw_pools = load_public_pools(pools_dir)
-        preferred = ["attrs", "click", "packaging", "rich", "networkx"]
+        preferred = ["attrs", "click", "chi", "eino", "zod"]
         ordered_ids = [r for r in preferred if r in raw_pools] + [r for r in sorted(raw_pools) if r not in preferred]
         if dry_run:
             ordered_ids = ordered_ids[:5]
@@ -425,6 +482,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--workers", type=int, default=8, help="Concurrent HTTP workers for vLLM batching")
     parser.add_argument("--ci-budget", type=int, default=None, help="Optional hard cap on public_ci queries")
+    parser.add_argument("--quantization", type=str, default=None, help="Explicit quantization metadata (e.g., awq, none)")
+    parser.add_argument("--precision", type=str, default=None, help="Explicit precision metadata (e.g., '4-bit AWQ', 'BF16')")
     parser.add_argument("--dry-run", action="store_true", help="Run 5 samples on free CPU with zero GPU/API cost")
     args = parser.parse_args()
 
@@ -458,6 +517,8 @@ def main() -> None:
                         seed=args.seed,
                         workers=args.workers,
                         ci_budget=args.ci_budget,
+                        quantization=args.quantization,
+                        precision=args.precision,
                         meta=inst["meta"],
                     )
                 except Exception as exc:  # noqa: BLE001

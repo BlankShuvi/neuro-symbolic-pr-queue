@@ -1,12 +1,15 @@
 """
 Offline Public-CI Query Budget Sensitivity Sweep & Paired Statistical Significance Suite
-for Paper 03 (HyperMerge v3).
+for Paper 03 (HyperMerge v4: Unified 3-Language Tree-sitter L1.5 + Fair Budget-Adaptive L4 CDCL).
 
-Replays the exact saved online L2 predicted hypergraphs (`pred_graph`) from the v3 GPU JSONL
-under identical per-repo public-CI query budgets B in {0, 8, 16, 24, 32, 48, 64, 96, 128, inf},
-filtering constraints strictly to PRs visible in each rolling batch (zero lookahead).
-Also computes paired 95% bootstrap CIs and two-sided Wilcoxon signed-rank p-values across
-all BulkPR-Bench (N=18) and MergeStorm v3 (N=20) comparisons.
+Replays saved online L2 predicted hypergraphs (`pred_graph`) under identical per-repo public-CI
+query budgets B in {0, 8, 16, 24, 32, 48, 64, 96, 128, inf}, filtering constraints and L1/L1.5
+edges strictly to PRs visible in each rolling batch (zero lookahead).
+
+Applies the EXACT SAME Budget-Adaptive `CDCLClauseLearner` (isolated-PR fast-path + QuickXplain +
+analytical budget-threshold fallback + strict B=0 / CIQ <= B contract) symmetrically to ALL
+CDCL arms (`file_overlap`, `l1_l3_l4_zero_llm`, `hypermerge_core`, `hypermerge_full`), alongside
+`fifo` and `ci_fixedpoint`.
 """
 
 from __future__ import annotations
@@ -15,9 +18,11 @@ import argparse
 import json
 import sys
 from collections import defaultdict
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
+import networkx as nx
 import numpy as np
 from scipy.stats import wilcoxon
 
@@ -35,16 +40,41 @@ from bulkpr.paper.baselines import pool_gold  # noqa: E402
 from bulkpr.public.reference import load_public_pools  # noqa: E402
 
 from l1_symbolic_graph import PRFootprint, build_symbolic_graph, parse_pr_diff  # noqa: E402
-from l15_repo_callgraph import build_repo_aware_symbolic_graph, index_python_repo  # noqa: E402
+from l15_repo_callgraph import RepoCallGraph, build_repo_aware_symbolic_graph, index_repo  # noqa: E402
 from l3_hypergraph_solver import CDCLClauseLearner  # noqa: E402
 
 
 DEFAULT_BUDGETS: list[int | None] = [0, 8, 16, 24, 32, 48, 64, 96, 128, None]
+SWEEP_ARMS: list[str] = [
+    "fifo",
+    "ci_fixedpoint",
+    "file_overlap",
+    "l1_l3_l4_zero_llm",
+    "hypermerge_core",
+    "hypermerge_full",
+]
 
 
 def _make_partition(gold: dict[str, Any], batch_k: int = 32) -> list[list[str]]:
     order = list(gold.get("default_order") or sorted(gold["prs"]))
     return [order[i:i + batch_k] for i in range(0, len(order), batch_k)]
+
+
+def _remove_dep_cycles(constraints: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    dag = nx.DiGraph()
+    cleaned: list[dict[str, Any]] = []
+    for c in constraints:
+        if c.get("type") == "depends_on":
+            u, v = c.get("source"), c.get("target")
+            if u and v and u != v:
+                dag.add_edge(u, v)
+                if nx.is_directed_acyclic_graph(dag):
+                    cleaned.append(c)
+                else:
+                    dag.remove_edge(u, v)
+        else:
+            cleaned.append(c)
+    return cleaned
 
 
 def _filter_graph_to_visible(
@@ -57,6 +87,9 @@ def _filter_graph_to_visible(
         ctype = str(c.get("type", "")).lower()
         if ctype == "depends_on":
             if c.get("source") in seen_prs and c.get("target") in seen_prs:
+                vis_cons.append(c)
+        elif ctype == "supersedes":
+            if c.get("new") in seen_prs and c.get("old") in seen_prs:
                 vis_cons.append(c)
         elif "members" in c:
             ms = c.get("members", [])
@@ -73,13 +106,17 @@ def _run_budgeted_arm(
     arm: str,
     budget: int | None,
     pred_graph: dict[str, Any] | None = None,
-    snapshot_dir: Path | None = None,
+    repo_cg: RepoCallGraph | None = None,
     batch_k: int = 32,
 ) -> dict[str, Any]:
     part = _make_partition(gold, batch_k=batch_k)
     hids = official_rds.hidden_component_ids(gold)
     oracle_opt = wbsr.solve_oracle(gold)["opt"]
     queries_used = 0
+
+    prs = sorted(gold["prs"])
+    diffs_dir = pool_dir / "diffs"
+    diffs_paths = {p: diffs_dir / f"{p}.diff" for p in prs if (diffs_dir / f"{p}.diff").is_file()}
 
     if arm == "fifo":
         def policy(ctx: dict[str, Any]) -> dict[str, Any]:
@@ -113,13 +150,41 @@ def _run_budgeted_arm(
                         changed = True
             return {"merge": keep, "defer": []}
 
-    elif arm == "l1_l3_l4_zero_llm":
-        prs = sorted(gold["prs"])
-        diffs_dir = pool_dir / "diffs"
-        diffs_paths = {p: diffs_dir / f"{p}.diff" for p in prs if (diffs_dir / f"{p}.diff").is_file()}
-        repo_cg = index_python_repo(snapshot_dir) if (snapshot_dir is not None and snapshot_dir.is_dir()) else None
+    elif arm == "file_overlap":
         visible_fps: dict[str, PRFootprint] = {}
         seen_edges: set[tuple[str, str]] = set()
+        fo_cons: list[dict[str, Any]] = []
+        learner = CDCLClauseLearner()
+
+        def policy(ctx: dict[str, Any]) -> dict[str, Any]:
+            avail = list(ctx["available"])
+            merged = set(ctx["merged"])
+            seen_prs = sorted(set(avail) | merged)
+            for pid in seen_prs:
+                if pid not in visible_fps:
+                    dtxt = diffs_paths[pid].read_text(encoding="utf-8", errors="replace") if pid in diffs_paths else ""
+                    visible_fps[pid] = parse_pr_diff(pid, dtxt)
+            vis_edges: list[tuple[str, str]] = []
+            for a, b in combinations(seen_prs, 2):
+                if visible_fps[a].source_files & visible_fps[b].source_files:
+                    vis_edges.append((a, b))
+                    if (a, b) not in seen_edges:
+                        seen_edges.add((a, b))
+                        fo_cons.append({"type": "forbidden_set", "members": [a, b]})
+            proposal, _ = learner.solve_batch_with_cdcl(
+                available=avail,
+                already_merged=merged,
+                base_constraints=fo_cons,
+                base_must_hold=[],
+                gate_fn=ctx["public_ci"],
+                max_gate_queries=budget,
+                visible_interaction_edges=vis_edges,
+            )
+            return {"merge": proposal, "defer": []}
+
+    elif arm == "l1_l3_l4_zero_llm":
+        visible_fps = {}
+        seen_edges = set()
         l1_cons: list[dict[str, Any]] = []
         learner = CDCLClauseLearner()
 
@@ -136,6 +201,7 @@ def _run_budgeted_arm(
                 if repo_cg is not None
                 else build_symbolic_graph(dict(visible_fps))
             )
+            vis_edges = [(e.pr_a, e.pr_b) for e in edges]
             for e in edges:
                 if (e.pr_a, e.pr_b) not in seen_edges:
                     seen_edges.add((e.pr_a, e.pr_b))
@@ -148,10 +214,11 @@ def _run_budgeted_arm(
             proposal, _ = learner.solve_batch_with_cdcl(
                 available=avail,
                 already_merged=merged,
-                base_constraints=l1_cons,
+                base_constraints=_remove_dep_cycles(l1_cons),
                 base_must_hold=[],
                 gate_fn=ctx["public_ci"],
                 max_gate_queries=budget,
+                visible_interaction_edges=vis_edges,
             )
             return {"merge": proposal, "defer": []}
 
@@ -159,13 +226,25 @@ def _run_budgeted_arm(
         assert pred_graph is not None, f"Missing pred_graph for arm={arm}"
         all_cons = pred_graph.get("constraints", [])
         all_hold = pred_graph.get("must_hold", [])
+        visible_fps = {}
         learner = CDCLClauseLearner()
 
         def policy(ctx: dict[str, Any]) -> dict[str, Any]:
             avail = list(ctx["available"])
             merged = set(ctx["merged"])
-            seen_prs = set(avail) | merged
-            vis_cons, vis_hold = _filter_graph_to_visible(all_cons, all_hold, seen_prs)
+            seen_prs_set = set(avail) | merged
+            seen_prs = sorted(seen_prs_set)
+            for pid in seen_prs:
+                if pid not in visible_fps:
+                    dtxt = diffs_paths[pid].read_text(encoding="utf-8", errors="replace") if pid in diffs_paths else ""
+                    visible_fps[pid] = parse_pr_diff(pid, dtxt)
+            edges = (
+                build_repo_aware_symbolic_graph(dict(visible_fps), repo_cg)
+                if repo_cg is not None
+                else build_symbolic_graph(dict(visible_fps))
+            )
+            vis_edges = [(e.pr_a, e.pr_b) for e in edges]
+            vis_cons, vis_hold = _filter_graph_to_visible(all_cons, all_hold, seen_prs_set)
             proposal, _ = learner.solve_batch_with_cdcl(
                 available=avail,
                 already_merged=merged,
@@ -173,10 +252,25 @@ def _run_budgeted_arm(
                 base_must_hold=vis_hold,
                 gate_fn=ctx["public_ci"],
                 max_gate_queries=budget,
+                visible_interaction_edges=vis_edges,
             )
             return {"merge": proposal, "defer": []}
 
     rres = rolling.run_rolling(gold, part, policy, variant="buffered", B=4, T=16)
+
+    # Strict hard budget & contract verification on EVERY single run
+    if budget is not None:
+        assert rres.public_ci_query_count <= budget, (
+            f"BUDGET VIOLATION arm={arm} budget={budget} used={rres.public_ci_query_count}"
+        )
+        if budget == 0:
+            assert rres.public_ci_query_count == 0 and len(rres.final_merged) == 0, (
+                f"B=0 CONTRACT VIOLATION arm={arm} ciq={rres.public_ci_query_count} merged={len(rres.final_merged)}"
+            )
+    assert rres.public_rejection_count == 0, (
+        f"UNVERIFIED PROPOSAL REJECTED AT COMMIT GATE arm={arm} budget={budget} rej={rres.public_rejection_count}"
+    )
+
     rdict = {
         "per_batch": rres.per_batch,
         "final_merged": sorted(rres.final_merged),
@@ -228,12 +322,11 @@ def paired_stats(a: list[float], b: list[float], n_boot: int = 10000, seed: int 
     }
 
 
-def run_sweep_and_stats(jsonl_path: Path, out_dir: Path) -> None:
+def run_sweep_and_stats(jsonl_path: Path, out_dir: Path, tag: str = "v4_adaptive_on_v3graph") -> None:
     rows = [json.loads(line) for line in jsonl_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     rows = [r for r in rows if r.get("error") is None]
     print(f"[INFO] Loaded {len(rows)} clean rows from {jsonl_path.name}")
 
-    # Index BulkPR rows by (arm, sample_id)
     bulkpr_rows: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
     ms_rows: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
     for r in rows:
@@ -242,24 +335,32 @@ def run_sweep_and_stats(jsonl_path: Path, out_dir: Path) -> None:
         elif r["track"] == "mergestorm":
             ms_rows[r["arm"]][r["sample_id"]] = r
 
-    # 1. Public-CI Query Budget Sensitivity Sweep on BulkPR-Bench
     pools_dir = BULKPR_ROOT / "data" / "pools"
     pools = load_public_pools(pools_dir)
     assert len(pools) == 18, f"Expected 18 BulkPR pools, got {len(pools)}"
-    sweep_arms = ["fifo", "ci_fixedpoint", "l1_l3_l4_zero_llm", "hypermerge_core", "hypermerge_full"]
-    sweep_summary: dict[str, dict[str, Any]] = {arm: {} for arm in sweep_arms}
-    parity_checks = 0
+
+    # Pre-index all available 3-language snapshots ONCE (base commit R0 is public at t=0)
+    repo_cgs: dict[str, RepoCallGraph | None] = {}
+    for name in sorted(pools.keys()):
+        snap = SNAPSHOTS_ROOT / name
+        repo_cgs[name] = index_repo(snap) if snap.is_dir() else None
+    indexed_n = sum(1 for v in repo_cgs.values() if v is not None)
+    print(f"[INFO] Indexed {indexed_n}/18 unified 3-language base snapshots for L1.5")
+
+    sweep_summary: dict[str, dict[str, Any]] = {arm: {} for arm in SWEEP_ARMS}
+    per_budget_repo_results: dict[str, dict[str, dict[str, dict[str, Any]]]] = defaultdict(lambda: defaultdict(dict))
+    total_budget_assertions = 0
+    total_runs = 0
 
     for budget in DEFAULT_BUDGETS:
         bkey = "inf" if budget is None else str(budget)
-        for arm in sweep_arms:
-            rds_list, hrds_list, ciq_list, rej_list = [], [], [], []
+        for arm in SWEEP_ARMS:
+            rds_list, hrds_list, sgy_list, ciq_list, rej_list = [], [], [], [], []
             for name in sorted(pools.keys()):
                 pool = pools[name]
                 gold = pool_gold(pool)
                 gold["default_order"] = list(pool.get("default_order") or gold["prs"])
                 pool_dir = pools_dir / name
-                snap = SNAPSHOTS_ROOT / name if (SNAPSHOTS_ROOT / name).is_dir() else None
                 pg = None
                 if arm in ("hypermerge_core", "hypermerge_full"):
                     rec = bulkpr_rows[arm].get(name)
@@ -272,60 +373,79 @@ def run_sweep_and_stats(jsonl_path: Path, out_dir: Path) -> None:
                     arm=arm,
                     budget=budget,
                     pred_graph=pg,
-                    snapshot_dir=snap,
+                    repo_cg=repo_cgs[name],
                     batch_k=32,
                 )
-                # Strict parity verification at budget=None against live Colab GPU JSONL
-                if budget is None and name in bulkpr_rows.get(arm, {}):
-                    live = bulkpr_rows[arm][name]
-                    if abs(res["rds"] - live["rds"]) < 1e-5 and res["public_ci_queries"] == live["public_ci_queries"]:
-                        parity_checks += 1
-                    else:
-                        # Cross-platform HiGHS equal-cardinality MILP tie-breaking check (<=1 PR in 2-batch pools)
-                        assert abs(res["merged_count"] - live["merged_count"]) <= 1, (
-                            f"Unexpected cardinality mismatch {arm}/{name}: "
-                            f"replay_merged={res['merged_count']} vs live_merged={live['merged_count']}"
-                        )
+                total_runs += 1
+                if budget is not None:
+                    total_budget_assertions += 1
+                per_budget_repo_results[bkey][arm][name] = res
                 rds_list.append(res["rds"])
                 if res["hidden_rds"] is not None:
                     hrds_list.append(res["hidden_rds"])
+                sgy_list.append(res["global_sgy"])
                 ciq_list.append(res["public_ci_queries"])
                 rej_list.append(res["public_rejections"])
 
             sweep_summary[arm][bkey] = {
                 "mean_rds_pct": round(100.0 * float(np.mean(rds_list)), 2),
                 "mean_hidden_rds_pct": round(100.0 * float(np.mean(hrds_list)), 2) if hrds_list else None,
+                "mean_global_sgy_pct": round(100.0 * float(np.mean(sgy_list)), 2),
                 "mean_ciq": round(float(np.mean(ciq_list)), 2),
+                "max_ciq": int(max(ciq_list)),
                 "mean_rejections": round(float(np.mean(rej_list)), 2),
             }
 
-    print(f"[PARITY] Verified {parity_checks} exact budget=inf replays (0 mismatches)!")
-    sweep_path = out_dir / "ci_budget_sweep_v3.json"
-    sweep_path.write_text(json.dumps({"budgets": [b if b is not None else "inf" for b in DEFAULT_BUDGETS], "arms": sweep_summary}, indent=2), encoding="utf-8")
+    print(
+        f"[VERIFIED] 100% hard budget & commit-gate invariants passed across "
+        f"{total_runs} runs ({total_budget_assertions} finite-budget CIQ <= B checks, 0 violations)!"
+    )
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    sweep_path = out_dir / f"ci_budget_sweep_{tag}.json"
+    sweep_payload = {
+        "source_jsonl": jsonl_path.name,
+        "tag": tag,
+        "snapshots_indexed": indexed_n,
+        "verified_runs": total_runs,
+        "verified_finite_budget_checks": total_budget_assertions,
+        "budgets": [b if b is not None else "inf" for b in DEFAULT_BUDGETS],
+        "arms": sweep_summary,
+    }
+    sweep_path.write_text(json.dumps(sweep_payload, indent=2), encoding="utf-8")
     print(f"[SAVED] {sweep_path}")
 
-    # 2. Paired Statistical Significance Tests (BulkPR + MergeStorm v3)
-    stats_out: dict[str, Any] = {"bulkpr": {}, "mergestorm": {}, "mergestorm_slicing_by_bloat": {}}
+    # Paired statistical significance across all swept budgets
     repos = sorted(pools.keys())
-    for focus in ("hypermerge_core", "hypermerge_full"):
-        if focus not in bulkpr_rows:
-            continue
-        for base in ("fifo", "ci_fixedpoint", "file_overlap", "l1_l3_l4_zero_llm", "llm_direct_generic", "hypermerge_no_cdcl", "hypermerge_core"):
-            if base == focus or base not in bulkpr_rows:
-                continue
-            shared = [r for r in repos if r in bulkpr_rows[focus] and r in bulkpr_rows[base]]
-            if not shared:
-                continue
-            key = f"{focus}_vs_{base}"
-            stats_out["bulkpr"][key] = {
-                "rds": paired_stats([bulkpr_rows[focus][r]["rds"] * 100.0 for r in shared], [bulkpr_rows[base][r]["rds"] * 100.0 for r in shared]),
-                "hidden_rds": paired_stats(
-                    [bulkpr_rows[focus][r]["hidden_rds"] * 100.0 for r in shared if bulkpr_rows[focus][r]["hidden_rds"] is not None],
-                    [bulkpr_rows[base][r]["hidden_rds"] * 100.0 for r in shared if bulkpr_rows[base][r]["hidden_rds"] is not None],
-                ),
-                "ciq": paired_stats([bulkpr_rows[focus][r]["public_ci_queries"] for r in shared], [bulkpr_rows[base][r]["public_ci_queries"] for r in shared]),
-            }
+    stats_out: dict[str, Any] = {
+        "source_jsonl": jsonl_path.name,
+        "tag": tag,
+        "bulkpr_by_budget": {},
+        "mergestorm_from_jsonl": {},
+    }
+    for bkey in ("8", "16", "24", "32", "48", "64", "inf"):
+        b_stats: dict[str, Any] = {}
+        for focus in ("hypermerge_core", "hypermerge_full"):
+            for base in ("fifo", "ci_fixedpoint", "file_overlap", "l1_l3_l4_zero_llm", "hypermerge_core"):
+                if base == focus:
+                    continue
+                key = f"{focus}_vs_{base}"
+                f_res = per_budget_repo_results[bkey][focus]
+                b_res = per_budget_repo_results[bkey][base]
+                b_stats[key] = {
+                    "rds": paired_stats([f_res[r]["rds"] * 100.0 for r in repos], [b_res[r]["rds"] * 100.0 for r in repos]),
+                    "hidden_rds": paired_stats(
+                        [f_res[r]["hidden_rds"] * 100.0 for r in repos if f_res[r]["hidden_rds"] is not None],
+                        [b_res[r]["hidden_rds"] * 100.0 for r in repos if b_res[r]["hidden_rds"] is not None],
+                    ),
+                    "ciq": paired_stats(
+                        [f_res[r]["public_ci_queries"] for r in repos],
+                        [b_res[r]["public_ci_queries"] for r in repos],
+                    ),
+                }
+        stats_out["bulkpr_by_budget"][bkey] = b_stats
 
+    # Preserve MergeStorm paired stats from the source JSONL if present
     ms_ids = sorted(ms_rows.get("hypermerge_core", {}).keys())
     for focus in ("hypermerge_core", "hypermerge_full"):
         if focus not in ms_rows:
@@ -337,7 +457,7 @@ def run_sweep_and_stats(jsonl_path: Path, out_dir: Path) -> None:
             if not shared:
                 continue
             key = f"{focus}_vs_{base}"
-            stats_out["mergestorm"][key] = {
+            stats_out["mergestorm_from_jsonl"][key] = {
                 "global_sgy": paired_stats([ms_rows[focus][s]["global_sgy"] * 100.0 for s in shared], [ms_rows[base][s]["global_sgy"] * 100.0 for s in shared]),
                 "rds": paired_stats([ms_rows[focus][s]["rds"] * 100.0 for s in shared], [ms_rows[base][s]["rds"] * 100.0 for s in shared]),
                 "hidden_rds": paired_stats(
@@ -346,29 +466,27 @@ def run_sweep_and_stats(jsonl_path: Path, out_dir: Path) -> None:
                 ),
             }
 
-    # Causal L1-Guided Slicing ablation broken down by bloat factor B in {1, 3, 5, 10}
-    if "hypermerge_core" in ms_rows and "hypermerge_unsliced" in ms_rows:
-        for bloat in (1, 3, 5, 10):
-            b_ids = [s for s in ms_ids if ms_rows["hypermerge_core"][s].get("meta", {}).get("bloat_factor") == bloat]
-            if b_ids:
-                stats_out["mergestorm_slicing_by_bloat"][f"B={bloat}x"] = {
-                    "n": len(b_ids),
-                    "core_sgy_pct": round(100.0 * float(np.mean([ms_rows["hypermerge_core"][s]["global_sgy"] for s in b_ids])), 2),
-                    "unsliced_sgy_pct": round(100.0 * float(np.mean([ms_rows["hypermerge_unsliced"][s]["global_sgy"] for s in b_ids])), 2),
-                    "core_hidden_rds_pct": round(100.0 * float(np.mean([ms_rows["hypermerge_core"][s]["hidden_rds"] for s in b_ids])), 2),
-                    "unsliced_hidden_rds_pct": round(100.0 * float(np.mean([ms_rows["hypermerge_unsliced"][s]["hidden_rds"] for s in b_ids])), 2),
-                    "core_in_tokens": round(float(np.mean([ms_rows["hypermerge_core"][s]["input_tokens"] for s in b_ids])), 1),
-                    "unsliced_in_tokens": round(float(np.mean([ms_rows["hypermerge_unsliced"][s]["input_tokens"] for s in b_ids])), 1),
-                }
-
-    stats_path = out_dir / "paired_stats_v3.json"
+    stats_path = out_dir / f"paired_stats_{tag}.json"
     stats_path.write_text(json.dumps(stats_out, indent=2), encoding="utf-8")
     print(f"[SAVED] {stats_path}")
+
+    # Print clean summary table to stdout
+    print("\n=== OFFLINE BUDGET SWEEP (RDS% / HidRDS% / Mean CIQ) ===")
+    header_b = ["0", "8", "16", "24", "32", "48", "64", "inf"]
+    print(f"{'Arm':20s} | " + " | ".join(f"B={b:>3s} (RDS/CIQ)" for b in header_b))
+    print("-" * 165)
+    for arm in SWEEP_ARMS:
+        cells = []
+        for b in header_b:
+            d = sweep_summary[arm][b]
+            cells.append(f"{d['mean_rds_pct']:5.2f}/{d['mean_ciq']:5.1f}")
+        print(f"{arm:20s} | " + " | ".join(f"{c:>15s}" for c in cells))
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--jsonl", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, default=PAPER_DIR / "data")
+    ap.add_argument("--tag", type=str, default="v4_adaptive_on_v3graph")
     args = ap.parse_args()
-    run_sweep_and_stats(args.jsonl, args.out_dir)
+    run_sweep_and_stats(args.jsonl, args.out_dir, tag=args.tag)
