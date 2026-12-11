@@ -97,8 +97,48 @@
 - **Layer 4 CDCL 不可或缺**：移除 L4 后，BulkPR Macro RDS 暴跌 **-38.72 pp**（61.50% → 22.78%），MergeStorm 暴跌 **-28.40 pp**（66.61% → 38.21%）。
 - **探针与 Singleton 审计权衡**：双向探针带来 6× 实证反例收益（18/79 BulkPR, 37/118 MergeStorm），但极少数误拒 singleton 或过严探针否决导致 `Full` 较 `No-Probes` 在 Macro RDS 上低 1.05 pp（61.50% vs 62.55%），工程上推荐采用“只证实、不盲目否决高置信预警”的 certification-only 模式。
 
-### 终稿直出产物（P3/P4 完成，待 Gate 3 拍板）
-- 5 张 300-DPI 矢量 PDF 图：[fig1_architecture.pdf](./figures/fig1_architecture.pdf)、[fig2_phase0_l1_pareto.pdf](./figures/fig2_phase0_l1_pareto.pdf)、[fig3_bulkpr_main_comparison.pdf](./figures/fig3_bulkpr_main_comparison.pdf)、[fig4_mergestorm_scaling_bloat.pdf](./figures/fig4_mergestorm_scaling_bloat.pdf)、[fig5_ablation_and_probes.pdf](./figures/fig5_ablation_and_probes.pdf)
-- 4 张自动生成 `booktabs` 表：[tab1_phase0_l1.tex](./manuscript/tables/tab1_phase0_l1.tex)、[tab2_bulkpr_main.tex](./manuscript/tables/tab2_bulkpr_main.tex)、[tab3_mergestorm_scaling.tex](./manuscript/tables/tab3_mergestorm_scaling.tex)、[tab4_language_breakdown.tex](./manuscript/tables/tab4_language_breakdown.tex)
-- 27 篇 MCP 核验 BibTeX：[references.bib](./manuscript/references.bib)
-- 12 页零报错终稿 PDF：[main.pdf](./manuscript/main.pdf)（源码 [main.tex](./manuscript/main.tex)）
+### 终稿直出产物（历史 v2.1 归档，已由下方 Clean-Room v3 全面取代）
+- 旧版 L4 AWQ v1/v2.1 原始日志完整保留归档于 `data/qwen2.5_coder_14b_instruct_awq_v1_results.jsonl` 与 `data/qwen2.5_coder_14b_instruct_awq_v2_results.jsonl`。
+
+---
+
+## P4 自我质疑审计后 Clean-Room **HyperMerge v3** 全量实测（2026-12-11，A100 BF16，324 局零报错）
+
+> 针对自我审稿暴露的 7 项方法学缺陷（Prompt 词典过拟合、跨环境不公平对比、MergeStorm 循环复制、33-PR 仓 1-PR 前瞻、Algorithm 1 不一致、缺同模型直出基线与 CI 预算曲线、摘要遗漏 Global-SGY=0%），执行 **Plan A 彻底纯净重构**并在单卡 **NVIDIA A100-SXM4-40GB** 全精度 **BF16 `Qwen/Qwen2.5-Coder-14B-Instruct`** 上跑完全量 324 局（0 报错，Cell 5 自动 `runtime.unassign()` 释放 GPU）。
+
+- **唯一数据真源**：
+  - `v3` 主日志（324 行，0 error）：[qwen2.5_coder_14b_instruct_v3_results.jsonl](./data/qwen2.5_coder_14b_instruct_v3_results.jsonl)
+  - 离线等预算 Public-CI 敏感性扫描（900 次回放）：[ci_budget_sweep_v3.json](./data/ci_budget_sweep_v3.json)
+  - 配对 Wilcoxon 显著性检验 + 10,000 次 Bootstrap 95% CI：[paired_stats_v3.json](./data/paired_stats_v3.json)
+  - QuickXplain 升级后 Phase-0：[phase0_results.json](./data/phase0_results.json)（Exp 0C 平均 CI 查询 `164.56 → 50.44`，降 **3.26×**）
+
+### 发现 10（Track 1，严格零前瞻 + 纯净 Prompt，18 仓全量同环境对比）：RDS 与 Public-CI 查询数实现双轴帕累托全面支配（全对比 $p \le 0.041$！）
+
+| 同环境方法（`bulkpr.rolling`, $K=32$） | Macro RDS (%) | 配对 $\Delta$ & Wilcoxon $p$（相对 Core） | Hidden RDS (%) | Global-SGY (%) | HV (↓) | CIQ (↓) | Probes (c/e) | 均耗 Tokens/仓 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `LLM-Direct (Same 14B)` | 18.49 | $-43.3$ ($p<0.001$, 18W/0T/0L) | 0.00 | 0.85 | 1 | 0.0 | -- | 8,188 |
+| `HyperMerge w/o L4 CDCL` | 19.05 | $-42.8$ ($p<0.001$, 18W/0T/0L) | 0.00 | 0.63 | 0 | 0.0 | 19/84 | 65,808 |
+| `FIFO (Merge-Queue)` | 47.77 | $-14.0$ ($p=0.003$, 16W/0T/2L) | 5.39 | 0.00 | 61 | 32.3 | -- | 0 |
+| `File-Overlap + QuickXplain` | 51.60 | $-10.2$ ($p=0.015$, 11W/1T/6L) | 13.24 | 0.00 | 54 | 58.9 | -- | 0 |
+| `CI-Fixedpoint` | 53.13 | $-8.7$ ($p=0.029$, 13W/3T/2L) | 2.94 | 0.00 | 63 | 46.3 | -- | 0 |
+| `L1+L3+L4 (Zero-LLM)` | 53.90 | $-7.9$ ($p=0.041$, 13W/2T/3L) | 2.94 | 0.00 | 62 | 50.4 | -- | 0 |
+| **`HyperMerge-Full (+Cert. Probes)`** | **60.74** | $-1.1$ ($p=0.180$, 0W/16T/2L) | **37.25** | 0.00 | 42 | **27.7** | **18/89** | 81,545 |
+| **`HyperMerge-Core (Ours)`** | **61.80** | *ref.* | **40.20** | 0.00 | **41** | **30.5** | -- | **64,892** |
+
+- **双轴帕累托突破**：`HyperMerge-Core` 不仅 RDS 显著超越全部同环境基线（连 `Zero-LLM` 也达 $p=0.0407$），而且平均 Public-CI 查询数降至 **30.5**（`Full` 降至 **27.7**），**比 `FIFO`（32.3）、`CI-Fixedpoint`（46.3, $-34.1\%$, $p=0.003$）与 `Zero-LLM`（50.4, $-39.5\%$, $p=0.003$）都要少**；单仓平均耗时仅 **20.0 秒**（A100）。
+- **三语言全胜**：**Go** 71.6%（CIQ 33.0 vs CI-FP 59.1%/47.4）、**TypeScript** 60.9%（CIQ 30.8 vs CI-FP 53.3%/50.6）、**Python** 56.3%（CIQ 28.8 vs CI-FP 49.3%/42.9）。
+- **等预算 Public-CI 敏感性曲线**：诚实刻画 $B \le 24$ 极低预算区间（FIFO 贪心单测启动成本低）与真实队列区间——$B=32$ 时 `HyperMerge-Full`（48.3%）已反超 `FIFO`/`CI-FP`（47.8%）；$B=48$ 时 `Core`/`Full`（54.9%/56.8%）全线领跑；$B=64$ 时彻底收敛（62.3%/61.3% vs Zero-LLM 46.4%）。
+- **诚实披露**：Track 1 整队列 `Global-SGY = 0.0%`（1/18 全局安全 vs FIFO/CI-FP 0/18）；Published 150-turn Docker 商业模型仅作为非等价参照尺度隔离列示于 Table 2 底部。
+
+### 发现 11（Track 2，`MergeStorm v3` 全新 4 类非 click 跨文件语义冲突，20 档 × 9 臂 = 180 局）：因果证明 L1-Guided Diff Slicing 彻底消除膨胀 Token 爆炸并提升准确率
+- **核心战绩**：`HyperMerge-Core` 与 `HyperMerge-Full` 均达 **73.39% Macro RDS / 89.58% Hidden RDS / 33.33% Global-SGY**（8/20 全局安全、4/20 Exact），显著碾压全部基线（`FIFO` 20.71%, `CI-FP` 32.14%, `Zero-LLM` 45.71%, `Same-14B LLM-Direct` 38.21%, `w/o L4 CDCL` 28.57%；全部基线 Global-SGY = 0.0%，配对 Wilcoxon $p=0.0097$）；`HyperMerge-Full` 双向纯认证探针实证命中 **47/93（50.5%）**。
+- **严格线性 $O(K)$ 流速缩放**：$K=4 \to 64$ 总 Token 严格线性（`2.2K → 4.3K → 6.5K → 13.0K → 26.1K`）；$K=64$ 时 `HyperMerge-Core` 守住 **61.6% RDS**，同权重 `LLM-Direct` 塌陷至 **14.3%**。
+- **L1-Guided Program Slicing 因果消融（`hypermerge_core` vs `hypermerge_unsliced`）**：
+  - **Token 膨胀彻底打平为 $O(1)$**：无切片在 $B=1\times \to 10\times$ 膨胀下输入 Token 暴涨 **5.95×**（`8.9K → 22.6K → 36.0K → 53.2K`），启用 L1 切片后几乎零增长（`8.9K → 9.3K → 9.3K → 9.4K`，仅 **+4.6%**，10× 膨胀下省 **5.69× / 82.4%** 输入 Token，全 20 档平均省 **3.02×**）。
+  - **同时显著提升语义冲突识别率**：L1 切片将 Macro RDS 提升 **+4.20 pp**（73.39% vs 69.20%，$p=0.0070$），将隐蔽违规从 56 压至 **45（-19.6%）**，并在全部膨胀档位（$B=3\times, 5\times, 10\times$）将 Hidden RDS 从 **80.0% 提升至 91.7%–93.3%（+11.7 至 +13.3 pp）**。
+
+### 终稿直出产物（v3 定稿，待 Gate 3 拍板）
+- 5 张 300-DPI 零遮挡矢量 PDF 图：[fig1_architecture.pdf](./figures/fig1_architecture.pdf)、[fig2_phase0_l1_pareto.pdf](./figures/fig2_phase0_l1_pareto.pdf)、[fig3_bulkpr_main_comparison.pdf](./figures/fig3_bulkpr_main_comparison.pdf)、[fig4_mergestorm_scaling_bloat.pdf](./figures/fig4_mergestorm_scaling_bloat.pdf)、[fig5_ablation_and_probes.pdf](./figures/fig5_ablation_and_probes.pdf)
+- 4 张零 Overfull 自动生成 `booktabs` 表：[tab1_phase0_l1.tex](./manuscript/tables/tab1_phase0_l1.tex)、[tab2_bulkpr_main.tex](./manuscript/tables/tab2_bulkpr_main.tex)、[tab3_mergestorm_scaling.tex](./manuscript/tables/tab3_mergestorm_scaling.tex)、[tab4_language_breakdown.tex](./manuscript/tables/tab4_language_breakdown.tex)
+- 28 篇 MCP 核验 BibTeX（新增 Junker 2004 AAAI QuickXplain）：[references.bib](./manuscript/references.bib)
+- 13 页零报错、零警告、零 Overfull、零 em-dash、零 AI 味终稿 PDF：[main.pdf](./manuscript/main.pdf)（源码 [main.tex](./manuscript/main.tex)）

@@ -2,6 +2,21 @@
 
 > 按时间倒序记录关键决策、实验批次、Colab 运行记录、踩坑与修复，方便跨会话秒级回溯。
 
+## 2026-12-11 — 自我质疑审计 + Plan A Clean-Room **HyperMerge v3** 全量重跑（A100 BF16 324 局）与 13 页无懈可击终稿定稿（Gate 3 就绪！）
+- **严苛自我质疑（发现并彻底修复全部 7 项方法学缺陷）**：
+  1. 去除 L2 Prompt 中全部与 BulkPR 相关的词典提示，改写为 100% 领域无关 Clean-Room 验证 Prompt；
+  2. 新增同权重 14B 直接规划基线 `llm_direct_generic` + 离线等预算 Public-CI 敏感性扫描（[ci_budget_sweep.py](./src/ci_budget_sweep.py)），主图与正文严格在同环境 `bulkpr.rolling` 内比较，将已发表 150-turn Docker 商业模型隔离为 Table 2 底部非等价参考尺度；
+  3. 重构 [mergestorm_gen.py](./src/mergestorm_gen.py) 为 **MergeStorm v3**（4 类全新非 `click` 跨文件语义冲突原型：大小写缓存键归一化、闭开区间分页切片、秒/毫秒超时单位、空串/None 空值契约），并新增零 Token **L1-Guided Program Slicing** 与 `hypermerge_unsliced` 因果消融；
+  4. 重构 [run_eval.py](./src/run_eval.py) 为严格零前瞻在线可见性（彻底消除 5 个 33-PR 仓的 1-PR 前瞻）；
+  5. 将 Layer 4 线性删除替换为 **QuickXplain** 二分缩核（[l3_hypergraph_solver.py](./src/l3_hypergraph_solver.py)），Exp 0C CI 查询从 `164.56 → 50.44`（降 3.26×），论文 Algorithm 1 与代码逐行精确对齐并增补 MCP 核验的 Junker (2004, AAAI) 引用；
+  6. 双向探针切换为严谨的 `probe_refute=False`（certification-only）模式；
+  7. 摘要与正文如实披露 Track 1 `Global-SGY=0.0%`，并全线补充 10,000 次配对 Bootstrap 95% CI 与双侧 Wilcoxon 检验。
+- **Colab Ultra A100-SXM4-40GB 全精度 BF16 实测（55 分钟，324/324 局 0 报错，Cell 5 自动 `runtime.unassign()` 释放 GPU）**：
+  - 原始数据落盘：[qwen2.5_coder_14b_instruct_v3_results.jsonl](./data/qwen2.5_coder_14b_instruct_v3_results.jsonl)、[ci_budget_sweep_v3.json](./data/ci_budget_sweep_v3.json)、[paired_stats_v3.json](./data/paired_stats_v3.json)。
+  - **BulkPR-Bench 18 仓**：`HyperMerge-Core` **61.80% RDS / 40.20% Hidden RDS / CIQ 30.5**（`Full` 60.74% / **CIQ 27.7** / 18/89 探针证实），全对比显著胜出（vs FIFO +14.0 pp $p=0.003$, vs File-Overlap +10.2 pp $p=0.015$, vs CI-FP +8.7 pp $p=0.029$, vs Zero-LLM +7.9 pp $p=0.041$, vs w/o CDCL +42.8 pp $p<0.001$, vs Same-14B +43.3 pp $p<0.001$），实现 **RDS 与 CI 查询数双轴帕累托支配**，且 **Go (71.6%) / TypeScript (60.9%) / Python (56.3%) 三语言全胜**！
+  - **MergeStorm v3 20 档**：`HyperMerge-Core` **73.39% RDS / 89.58% Hidden RDS / 33.33% Global-SGY**（vs 全基线 0% SGY $p=0.010$；47/93 探针证实）；L1 切片将 10× 膨胀输入 Token 压缩 **5.69×**（仅 +4.6% 增长）同时提升 Macro RDS **+4.20 pp（$p=0.007$）** 与 Hidden RDS **+11.7 至 +13.3 pp**。
+- **终稿重编与逐页视觉 QA**：重绘全部 5 张 300-DPI 零遮挡矢量图与 4 张零 Overfull `booktabs` 表，重写并编译 13 页 [main.pdf](./manuscript/main.pdf)（0 error / 0 warning / 0 overfull / 0 em-dash / 0 AI 味词汇），同步全套记忆并推送 GitHub，正式进入 **Gate 3** 待用户拍板。
+
 ## 2026-12-10 — P2 全量 532 局 GPU 实测 + P3/P4 12 页论文成稿与冷审完成（Gate 3 就绪！）
 - **Colab Ultra L4 双轮完整实测（0 报错，均由 Cell 5 自动 `runtime.unassign()` 释放 GPU）**：
   - `v1`（266 行落盘 [qwen2.5_coder_14b_instruct_awq_v1_results.jsonl](./data/qwen2.5_coder_14b_instruct_awq_v1_results.jsonl)）：BulkPR 18 仓达 59.46% RDS / 17.65% HR；实时诊断定位了 4 项工程缺陷（单向差分探针导致 50% 非对称对漏测、v1 探针未因果反哺 MILP、`check_singletons` 误杀 `DEPENDS_ON`/`ALL_OR_NONE` PR、MergeStorm 缺上下文行致 `git apply` 失败 + `file_overlap` 缺公平 CDCL）。

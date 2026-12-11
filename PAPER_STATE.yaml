@@ -5,7 +5,7 @@ short_name: "HyperMerge"
 paper_type: "empirical_and_infra_system" # neuro-symbolic systems method + adversarial stress benchmark + open-source CLI
 status: "P4_POLISH_REVIEW" # P0_IDEATION | P1_SETUP_DRYRUN | P2_FULL_EXPERIMENTS | P3_DRAFTING | P4_POLISH_REVIEW | P5_SUBMITTED | P6_INTERVIEW_READY
 created_at: "2026-12-10"
-updated_at: "2026-12-10"
+updated_at: "2026-12-11"
 
 career_positioning: "AI Agent Infra / Software Engineering Systems (arXiv + Open-Source CLI git-queue-governor + KDD'27 BulkPR-Bench SOTA Solver + ICSE/FSE/COLM/TMLR)"
 
@@ -67,6 +67,6 @@ links:
   reference_benchmark: "https://github.com/Eureka246/BulkPR-Bench-Release"
 
 next_actions:
-  - "[DONE] P2 Colab Ultra (L4 24GB + Qwen2.5-Coder-14B-Instruct-AWQ) 双轮 532 局全量实测落盘（v1 266 行 + v2.1 266 行，0 报错，Cell 5 自动释放 GPU）"
-  - "[DONE] P3/P4 5 张矢量 PDF 图 + 4 张数据直出 booktabs 表 + 27 篇 MCP 核验 BibTeX + 12 页零报错零 AI 味 PDF（manuscript/main.pdf）编译完成"
-  - "Gate 3 等待用户拍板：审阅 manuscript/main.pdf，决定直接挂 arXiv / 投 Workshop·TMLR，或可选追加 32B/商业 API 强对照，随后进入 Gate 4 面试 15 问演练"
+  - "[DONE] P2/P4 Clean-Room HyperMerge v3 全量实测（Colab A100-SXM4-40GB BF16 Qwen2.5-Coder-14B-Instruct，324 局 0 报错 + 900 次等预算 CI 扫描 + 10,000 次配对 Bootstrap/Wilcoxon 检验，Cell 5 自动释放 GPU）"
+  - "[DONE] 彻底修复自我质疑暴露的 7 项方法学缺陷：纯净 Prompt + 严格零前瞻 + QuickXplain CDCL (CIQ 30.5/27.7 低于 FIFO 32.3) + 4 原型 MergeStorm v3 + L1 切片因果消融 (5.69× 省 Token, +4.20 pp p=0.007) + 同权重 14B 基线 (18.5%) + 13 页零错误零警告零 Overfull PDF"
+  - "Gate 3 等待用户拍板：审阅 manuscript/main.pdf，决定直接挂 arXiv / 投 Workshop·TMLR·ICSE/FSE，随后进入 Gate 4 面试 15 问演练"
